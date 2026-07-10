@@ -1,0 +1,418 @@
+import * as vscode from "vscode";
+import { CodleApi } from "./api";
+import { CodeIssue, Severity, StoredIssue } from "./types";
+
+// Grammarly-style solid underlines, one color per severity.
+// "vibe" (AI-generated design cliches) gets an ANIMATED rainbow underline:
+// decorations can't run CSS animations, so we cycle gradient phases on a timer.
+const STATIC_UNDERLINE_CSS: Record<Exclude<Severity, "vibe">, string> = {
+  critical: "none; border-bottom: 2px solid #FF4D4F; padding-bottom: 1px;",
+  warning: "none; border-bottom: 2px solid #FA8C16; padding-bottom: 1px;",
+  suggestion: "none; border-bottom: 2px solid #E8B500; padding-bottom: 1px;",
+  opportunity: "none; border-bottom: 2px solid #52C41A; padding-bottom: 1px;",
+};
+
+const RAINBOW_COLORS = ["#ef4444", "#f59e0b", "#eab308", "#10b981", "#3b82f6", "#8b5cf6"];
+const RAINBOW_TICK_MS = 160;
+
+function rainbowCss(phase: number): string {
+  const rotated = RAINBOW_COLORS.map(
+    (_, i) => RAINBOW_COLORS[(i + phase) % RAINBOW_COLORS.length]
+  );
+  return (
+    "none; border-bottom: 2px solid transparent; padding-bottom: 1px; " +
+    `border-image: linear-gradient(90deg, ${rotated.join(", ")}) 1;`
+  );
+}
+
+// Gray shimmer shown under code while an analysis request is in flight —
+// animated the same way as the rainbow: gradient phases cycled on a timer.
+const SHIMMER_COLORS = ["#3f3f46", "#52525b", "#71717a", "#a1a1aa", "#71717a", "#52525b"];
+const SHIMMER_TICK_MS = 110;
+
+function shimmerCss(phase: number): string {
+  const rotated = SHIMMER_COLORS.map(
+    (_, i) => SHIMMER_COLORS[(i + phase) % SHIMMER_COLORS.length]
+  );
+  return (
+    "none; border-bottom: 2px solid transparent; padding-bottom: 1px; " +
+    `border-image: linear-gradient(90deg, ${rotated.join(", ")}) 1;`
+  );
+}
+
+const STATIC_SEVERITIES: Exclude<Severity, "vibe">[] = [
+  "critical",
+  "warning",
+  "suggestion",
+  "opportunity",
+];
+
+export class DiagnosticsManager {
+  private readonly staticTypes: Record<
+    Exclude<Severity, "vibe">,
+    vscode.TextEditorDecorationType
+  >;
+  private readonly vibePhaseTypes: vscode.TextEditorDecorationType[];
+  private vibePhase = 0;
+  private vibeTimer: ReturnType<typeof setInterval> | undefined;
+  private readonly vibeRanges = new Map<string, vscode.Range[]>();
+
+  private readonly shimmerPhaseTypes: vscode.TextEditorDecorationType[];
+  private shimmerPhase = 0;
+  private shimmerTimer: ReturnType<typeof setInterval> | undefined;
+  private readonly loadingRanges = new Map<string, vscode.Range[]>();
+
+  private readonly issueStore = new Map<string, StoredIssue>();
+  private readonly issueRanges = new Map<string, vscode.Range>();
+  private readonly dismissed = new Set<string>();
+
+  constructor(private readonly api: CodleApi) {
+    this.staticTypes = {} as Record<Exclude<Severity, "vibe">, vscode.TextEditorDecorationType>;
+    for (const severity of STATIC_SEVERITIES) {
+      this.staticTypes[severity] = vscode.window.createTextEditorDecorationType({
+        // "none;" cancels the default styling, then we draw a clean underline
+        textDecoration: STATIC_UNDERLINE_CSS[severity],
+        rangeBehavior: vscode.DecorationRangeBehavior.ClosedClosed,
+      });
+    }
+    this.vibePhaseTypes = RAINBOW_COLORS.map((_, phase) =>
+      vscode.window.createTextEditorDecorationType({
+        textDecoration: rainbowCss(phase),
+        rangeBehavior: vscode.DecorationRangeBehavior.ClosedClosed,
+      })
+    );
+    this.shimmerPhaseTypes = SHIMMER_COLORS.map((_, phase) =>
+      vscode.window.createTextEditorDecorationType({
+        textDecoration: shimmerCss(phase),
+        rangeBehavior: vscode.DecorationRangeBehavior.ClosedClosed,
+      })
+    );
+  }
+
+  dispose(): void {
+    this.stopRainbow();
+    this.stopShimmer();
+    for (const severity of STATIC_SEVERITIES) {
+      this.staticTypes[severity].dispose();
+    }
+    for (const type of this.vibePhaseTypes) {
+      type.dispose();
+    }
+    for (const type of this.shimmerPhaseTypes) {
+      type.dispose();
+    }
+  }
+
+  private startRainbow(): void {
+    if (this.vibeTimer) {
+      return;
+    }
+    this.vibeTimer = setInterval(() => {
+      const previous = this.vibePhase;
+      this.vibePhase = (this.vibePhase + 1) % this.vibePhaseTypes.length;
+      for (const editor of vscode.window.visibleTextEditors) {
+        const ranges = this.vibeRanges.get(editor.document.uri.toString());
+        if (ranges && ranges.length > 0) {
+          editor.setDecorations(this.vibePhaseTypes[previous], []);
+          editor.setDecorations(this.vibePhaseTypes[this.vibePhase], ranges);
+        }
+      }
+    }, RAINBOW_TICK_MS);
+  }
+
+  private stopRainbow(): void {
+    if (this.vibeTimer) {
+      clearInterval(this.vibeTimer);
+      this.vibeTimer = undefined;
+    }
+  }
+
+  private startShimmer(): void {
+    if (this.shimmerTimer) {
+      return;
+    }
+    this.shimmerTimer = setInterval(() => {
+      const previous = this.shimmerPhase;
+      this.shimmerPhase = (this.shimmerPhase + 1) % this.shimmerPhaseTypes.length;
+      for (const editor of vscode.window.visibleTextEditors) {
+        const ranges = this.loadingRanges.get(editor.document.uri.toString());
+        if (ranges && ranges.length > 0) {
+          editor.setDecorations(this.shimmerPhaseTypes[previous], []);
+          editor.setDecorations(this.shimmerPhaseTypes[this.shimmerPhase], ranges);
+        }
+      }
+    }, SHIMMER_TICK_MS);
+  }
+
+  private stopShimmer(): void {
+    if (this.shimmerTimer) {
+      clearInterval(this.shimmerTimer);
+      this.shimmerTimer = undefined;
+    }
+  }
+
+  /**
+   * Show the animated loading shimmer while suggestions are being fetched.
+   * Shimmers the lines the user just edited, plus every currently flagged
+   * spot being re-checked. On a fresh file (nothing edited, nothing flagged
+   * yet) it sweeps the visible code instead, like a scan.
+   */
+  showLoading(document: vscode.TextDocument, editedLines: number[]): void {
+    const uriStr = document.uri.toString();
+    const ranges: vscode.Range[] = [];
+    const usedLines = new Set<number>();
+
+    const addLine = (line: number): void => {
+      if (line < 0 || line >= document.lineCount || usedLines.has(line)) {
+        return;
+      }
+      usedLines.add(line);
+      const text = document.lineAt(line).text;
+      const firstNonWs = text.search(/\S/);
+      if (firstNonWs === -1) {
+        return;
+      }
+      ranges.push(new vscode.Range(line, firstNonWs, line, text.length));
+    };
+
+    for (const line of editedLines) {
+      addLine(line);
+    }
+
+    for (const [id, issue] of this.issueStore) {
+      if (issue.documentUri !== uriStr) {
+        continue;
+      }
+      const range = this.issueRanges.get(id);
+      if (range && !usedLines.has(range.start.line)) {
+        usedLines.add(range.start.line);
+        ranges.push(range);
+      }
+    }
+
+    // First scan of a fresh file: sweep what's on screen
+    if (ranges.length === 0) {
+      const editor = vscode.window.visibleTextEditors.find(
+        (e) => e.document.uri.toString() === uriStr
+      );
+      for (const visible of editor?.visibleRanges ?? []) {
+        for (let line = visible.start.line; line <= visible.end.line; line++) {
+          addLine(line);
+        }
+      }
+    }
+
+    if (ranges.length === 0) {
+      return;
+    }
+
+    this.loadingRanges.set(uriStr, ranges);
+    for (const editor of vscode.window.visibleTextEditors) {
+      if (editor.document.uri.toString() === uriStr) {
+        editor.setDecorations(this.shimmerPhaseTypes[this.shimmerPhase], ranges);
+      }
+    }
+    this.startShimmer();
+  }
+
+  clearLoading(uri: vscode.Uri): void {
+    this.loadingRanges.delete(uri.toString());
+    for (const editor of vscode.window.visibleTextEditors) {
+      if (editor.document.uri.toString() === uri.toString()) {
+        for (const type of this.shimmerPhaseTypes) {
+          editor.setDecorations(type, []);
+        }
+      }
+    }
+    if (this.loadingRanges.size === 0) {
+      this.stopShimmer();
+    }
+  }
+
+  getIssue(id: string): StoredIssue | undefined {
+    return this.issueStore.get(id);
+  }
+
+  getRange(id: string): vscode.Range | undefined {
+    return this.issueRanges.get(id);
+  }
+
+  getIssuesForDocument(uri: vscode.Uri): StoredIssue[] {
+    return [...this.issueStore.values()].filter((i) => i.documentUri === uri.toString());
+  }
+
+  issueAt(uri: vscode.Uri, position: vscode.Position): StoredIssue | undefined {
+    for (const [id, issue] of this.issueStore) {
+      if (issue.documentUri !== uri.toString()) {
+        continue;
+      }
+      const range = this.issueRanges.get(id);
+      if (range?.contains(position)) {
+        return issue;
+      }
+    }
+    return undefined;
+  }
+
+  private dismissKey(issue: { documentUri: string; rule_id: string; line: number }): string {
+    return `${issue.documentUri}|${issue.rule_id}|${issue.line}`;
+  }
+
+  dismiss(id: string): void {
+    const issue = this.issueStore.get(id);
+    if (!issue) {
+      return;
+    }
+    this.dismissed.add(this.dismissKey(issue));
+    this.issueStore.delete(id);
+    this.issueRanges.delete(id);
+    this.refreshDecorations(vscode.Uri.parse(issue.documentUri));
+  }
+
+  async analyzeDocument(
+    document: vscode.TextDocument,
+    focusLinesZeroBased?: number[]
+  ): Promise<number> {
+    const config = vscode.workspace.getConfiguration("codle");
+    if (!config.get<boolean>("enabled", true)) {
+      return 0;
+    }
+
+    const workspaceFolder = vscode.workspace.getWorkspaceFolder(document.uri);
+    // Backend expects 1-based line numbers
+    const focusLines = focusLinesZeroBased
+      ?.filter((l) => l >= 0 && l < document.lineCount)
+      .map((l) => l + 1);
+    const result = await this.api.analyze(
+      document.fileName,
+      document.languageId,
+      document.getText(),
+      workspaceFolder?.uri.fsPath,
+      focusLines
+    );
+
+    const uriStr = document.uri.toString();
+
+    // Drop stale issues for this document
+    for (const [id, issue] of this.issueStore) {
+      if (issue.documentUri === uriStr) {
+        this.issueStore.delete(id);
+        this.issueRanges.delete(id);
+      }
+    }
+
+    const maxLine = document.lineCount;
+
+    for (const issue of result.issues) {
+      const line = Math.min(Math.max(0, issue.line - 1), maxLine - 1);
+      // Prefer full-line ranges for AI fixes so Accept replaces a whole statement
+      // instead of splicing mid-expression (which creates syntax errors).
+      const isAi = issue.rule_id.startsWith("ai-") || issue.rule_id === "ai-detected";
+      const endLine = Math.min(
+        issue.end_line ? issue.end_line - 1 : line,
+        maxLine - 1
+      );
+      let range: vscode.Range;
+      if (isAi || (issue.fix_code && issue.fix_code.includes("\n"))) {
+        const start = document.lineAt(line).range.start;
+        const end = document.lineAt(endLine).range.end;
+        range = new vscode.Range(start, end);
+      } else {
+        const lineLength = document.lineAt(line).text.length;
+        const col = Math.min(Math.max(0, issue.column), lineLength);
+        const endCol = Math.min(
+          issue.end_column ?? lineLength,
+          document.lineAt(endLine).text.length
+        );
+        range = new vscode.Range(line, col, endLine, Math.max(endCol, col + 1));
+      }
+
+      const stored: StoredIssue = {
+        ...issue,
+        filePath: document.fileName,
+        documentUri: uriStr,
+        originalText: document.getText(range),
+      };
+
+      if (this.dismissed.has(this.dismissKey(stored))) {
+        continue;
+      }
+
+      this.issueStore.set(issue.id, stored);
+      this.issueRanges.set(issue.id, range);
+    }
+
+    this.refreshDecorations(document.uri);
+    return this.getIssuesForDocument(document.uri).length;
+  }
+
+  refreshDecorations(uri: vscode.Uri): void {
+    const editors = vscode.window.visibleTextEditors.filter(
+      (e) => e.document.uri.toString() === uri.toString()
+    );
+    if (editors.length === 0) {
+      return;
+    }
+
+    const bySeverity: Record<Severity, vscode.Range[]> = {
+      critical: [],
+      warning: [],
+      suggestion: [],
+      opportunity: [],
+      vibe: [],
+    };
+
+    for (const [id, issue] of this.issueStore) {
+      if (issue.documentUri !== uri.toString()) {
+        continue;
+      }
+      const range = this.issueRanges.get(id);
+      if (range) {
+        bySeverity[issue.severity].push(range);
+      }
+    }
+
+    this.vibeRanges.set(uri.toString(), bySeverity.vibe);
+
+    for (const editor of editors) {
+      for (const severity of STATIC_SEVERITIES) {
+        editor.setDecorations(this.staticTypes[severity], bySeverity[severity]);
+      }
+      // Clear all rainbow phases, then paint the current one
+      for (const type of this.vibePhaseTypes) {
+        editor.setDecorations(type, []);
+      }
+      editor.setDecorations(this.vibePhaseTypes[this.vibePhase], bySeverity.vibe);
+    }
+
+    // Only run the animation timer while rainbow underlines are on screen
+    const anyVibe = [...this.vibeRanges.values()].some((r) => r.length > 0);
+    if (anyVibe) {
+      this.startRainbow();
+    } else {
+      this.stopRainbow();
+    }
+  }
+
+  clearDocument(uri: vscode.Uri): void {
+    for (const [id, issue] of this.issueStore) {
+      if (issue.documentUri === uri.toString()) {
+        this.issueStore.delete(id);
+        this.issueRanges.delete(id);
+      }
+    }
+    this.refreshDecorations(uri);
+  }
+}
+
+/** VS Code codicon markup for hovers (no emojis). */
+export function severityIcon(severity: CodeIssue["severity"]): string {
+  switch (severity) {
+    case "critical": return "$(error)";
+    case "warning": return "$(warning)";
+    case "suggestion": return "$(lightbulb)";
+    case "opportunity": return "$(rocket)";
+    case "vibe": return "$(wand)";
+    default: return "$(circle-outline)";
+  }
+}

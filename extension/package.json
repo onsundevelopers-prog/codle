@@ -1,0 +1,116 @@
+{
+  "name": "codle",
+  "displayName": "Codle",
+  "description": "Grammarly for Software Engineering — real-time AI code quality",
+  "version": "0.1.0",
+  "publisher": "codle",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": ["Linters", "Other"],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./out/extension.js",
+  "enabledApiProposals": [
+    "editorInsets"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "codle.login",
+        "title": "Codle: Sign in with Google"
+      },
+      {
+        "command": "codle.logout",
+        "title": "Codle: Sign out"
+      },
+      {
+        "command": "codle.analyzeFile",
+        "title": "Codle: Analyze Current File"
+      },
+      {
+        "command": "codle.showIssue",
+        "title": "Codle: Show Issue Details"
+      },
+      {
+        "command": "codle.applyFix",
+        "title": "Codle: Apply Suggested Fix"
+      },
+      {
+        "command": "codle.dismiss",
+        "title": "Codle: Dismiss Issue"
+      }
+    ],
+    "configuration": {
+      "title": "Codle",
+      "properties": {
+        "codle.backendUrl": {
+          "type": "string",
+          "default": "http://127.0.0.1:8000",
+          "description": "Codle backend API URL"
+        },
+        "codle.debounceMs": {
+          "type": "number",
+          "default": 400,
+          "description": "Debounce delay (ms) before analyzing after edits"
+        },
+        "codle.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable real-time Codle analysis"
+        },
+        "codle.googleClientId": {
+          "type": "string",
+          "default": "",
+          "description": "Google OAuth Client ID for sign-in"
+        }
+      }
+    },
+    "colors": [
+      {
+        "id": "codle.critical",
+        "description": "Critical issue underline",
+        "defaults": {
+          "dark": "#FF4D4F",
+          "light": "#CF1322"
+        }
+      },
+      {
+        "id": "codle.warning",
+        "description": "Warning issue underline",
+        "defaults": {
+          "dark": "#FA8C16",
+          "light": "#D46B08"
+        }
+      },
+      {
+        "id": "codle.suggestion",
+        "description": "Suggestion underline",
+        "defaults": {
+          "dark": "#FADB14",
+          "light": "#D4B106"
+        }
+      },
+      {
+        "id": "codle.opportunity",
+        "description": "Opportunity underline",
+        "defaults": {
+          "dark": "#52C41A",
+          "light": "#389E0D"
+        }
+      }
+    ]
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "lint": "eslint src --ext ts"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.85.0",
+    "typescript": "^5.3.0"
+  }
+}

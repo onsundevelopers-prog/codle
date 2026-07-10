@@ -1,0 +1,9 @@
+.vscode/
+.cursor/
+node_modules/
+out/
+.venv/
+__pycache__/
+.env
+backend/.env
+*.vsix

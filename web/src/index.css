@@ -1,0 +1,80 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --color-background: #000000;
+  --color-foreground: #fafafa;
+  --color-muted: #171717;
+  --color-muted-foreground: #a3a3a3;
+  --color-border: rgba(255, 255, 255, 0.12);
+  --color-card: #050505;
+  --color-primary: #ffffff;
+  --color-primary-foreground: #0a0a0a;
+  --color-accent-green: #52c41a;
+  --color-critical: #ff4d4f;
+  --color-warning: #fa8c16;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply min-h-screen bg-background font-sans text-foreground antialiased selection:bg-white selection:text-black;
+  }
+
+  a {
+    @apply text-inherit no-underline;
+  }
+
+  code {
+    @apply font-mono;
+  }
+}
+
+/* Subtle binary field — restrained, not decorative chaos */
+.binary-field {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='100'%3E%3Ctext x='4' y='14' fill='%23ffffff' fill-opacity='0.035' font-size='10' font-family='monospace'%3E01001101%3C/text%3E%3Ctext x='48' y='36' fill='%23ffffff' fill-opacity='0.035' font-size='10' font-family='monospace'%3E11010010%3C/text%3E%3Ctext x='12' y='58' fill='%23ffffff' fill-opacity='0.035' font-size='10' font-family='monospace'%3E00101110%3C/text%3E%3Ctext x='64' y='80' fill='%23ffffff' fill-opacity='0.035' font-size='10' font-family='monospace'%3E10110101%3C/text%3E%3C/svg%3E");
+  background-size: 160px 100px;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-spin-slow {
+  animation: spin 0.85s linear infinite;
+}
+
+@keyframes hue-shift {
+  to {
+    filter: hue-rotate(360deg);
+  }
+}
+
+.ul-vibe {
+  border-bottom: 2px solid transparent;
+  border-image: linear-gradient(
+      90deg,
+      #ef4444,
+      #f59e0b,
+      #eab308,
+      #10b981,
+      #3b82f6,
+      #8b5cf6,
+      #ef4444
+    )
+    1;
+  animation: hue-shift 2.8s linear infinite;
+}

@@ -1,0 +1,62 @@
+from enum import Enum
+
+from pydantic import BaseModel, Field
+
+
+class Severity(str, Enum):
+    critical = "critical"
+    warning = "warning"
+    suggestion = "suggestion"
+    opportunity = "opportunity"
+    vibe = "vibe"
+
+
+class AnalyzeRequest(BaseModel):
+    file_path: str
+    language: str
+    content: str
+    project_root: str | None = None
+    # 1-based line numbers the user recently edited / is viewing — AI prioritizes these
+    focus_lines: list[int] | None = None
+
+
+class CodeIssue(BaseModel):
+    id: str
+    severity: Severity
+    title: str
+    message: str
+    line: int = Field(ge=1)
+    column: int = Field(ge=0, default=0)
+    end_line: int | None = None
+    end_column: int | None = None
+    impact: str
+    explanation: str
+    suggested_fix: str | None = None
+    fix_code: str | None = None
+    learning_insight: str | None = None
+    best_action: str | None = None
+    action_steps: list[str] | None = None
+    rule_id: str
+
+
+class AnalyzeResponse(BaseModel):
+    issues: list[CodeIssue]
+    analyzed_at: str
+
+
+class GoogleAuthRequest(BaseModel):
+    id_token: str
+
+
+class AuthResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: dict
+
+
+class UserProfile(BaseModel):
+    id: str
+    email: str
+    name: str
+    picture: str | None = None
+    plan: str = "free"
