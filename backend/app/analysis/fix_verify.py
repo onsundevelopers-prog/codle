@@ -105,3 +105,27 @@ def verify_fix(content: str, line_1based: int, fix: str, language: str) -> bool:
     if language.lower() == "python":
         return _verify_python(content, line_1based, fix)
     return _verify_generic(content, line_1based, fix, language)
+
+
+def verify_content(content: str, language: str) -> tuple[bool, str | None]:
+    """Whole-file validity check used after the editor applies a fix.
+
+    Returns (valid, error). For Python this is a real parse; for other
+    languages it is a bracket/structure sanity check (still catches the
+    fixes that most often break files: unbalanced brackets and crossed pairs).
+    """
+    if language.lower() == "python":
+        try:
+            ast.parse(content)
+            return True, None
+        except SyntaxError as exc:
+            return False, f"line {exc.lineno}: {exc.msg}"
+        except (ValueError, MemoryError, RecursionError) as exc:
+            return False, str(exc)
+
+    profile = _bracket_profile(content, language)
+    if profile is None:
+        return False, "crossed bracket pairs"
+    if profile != (0, 0, 0):
+        return False, "unbalanced brackets"
+    return True, None

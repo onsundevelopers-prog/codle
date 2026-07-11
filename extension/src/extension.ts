@@ -3,6 +3,7 @@ import { AuthManager } from "./auth";
 import { CodleApi } from "./api";
 import { DiagnosticsManager, severityIcon } from "./diagnostics";
 import { InlineCard } from "./inlineCard";
+import { safeApplyFix } from "./safeApply";
 
 let debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
 // Lines edited since the last analysis — these get the loading shimmer
@@ -284,39 +285,34 @@ export function activate(context: vscode.ExtensionContext): void {
       const document = await vscode.workspace.openTextDocument(uri);
       await vscode.window.showTextDocument(document, { preserveFocus: false });
 
-      const edit = new vscode.WorkspaceEdit();
+      // Snapshot → apply → verify → checkmark, or rollback + self-correct.
+      const outcome = await safeApplyFix(api, document, issue, range);
 
-      if (issue.fix_code.trim() === "") {
-        // Empty fix means "delete this" — remove the whole line if it becomes blank
-        const lineRange = document.lineAt(range.start.line).rangeIncludingLineBreak;
-        const lineText = document.lineAt(range.start.line).text;
-        const remainder = (
-          lineText.slice(0, range.start.character) + lineText.slice(range.end.character)
-        ).trim();
-        if (remainder === "") {
-          edit.delete(uri, lineRange);
-        } else {
-          edit.replace(uri, range, "");
-        }
-      } else {
-        // Expand to full line(s) so we never splice a statement mid-token
-        const startLine = range.start.line;
-        const endLine = range.end.line;
-        const fullRange = new vscode.Range(
-          document.lineAt(startLine).range.start,
-          document.lineAt(endLine).range.end
-        );
-        let replacement = issue.fix_code;
-        // Strip accidental markdown fences if any slipped through
-        replacement = replacement.replace(/^```[\w]*\n?/, "").replace(/\n?```$/, "");
-        edit.replace(uri, fullRange, replacement);
-      }
-
-      const applied = await vscode.workspace.applyEdit(edit);
-      if (applied) {
-        inlineCard.dispose();
-        diagnostics.dismiss(issueId);
-        vscode.window.setStatusBarMessage(`Codle: fixed "${issue.title}"`, 3000);
+      switch (outcome.status) {
+        case "applied":
+          inlineCard.dispose();
+          diagnostics.dismiss(issueId);
+          vscode.window.setStatusBarMessage(`$(check) Codle: fixed "${issue.title}"`, 3000);
+          runAnalysis(document);
+          break;
+        case "self-corrected":
+          inlineCard.dispose();
+          diagnostics.dismiss(issueId);
+          vscode.window.setStatusBarMessage(
+            `$(check) Codle: applied a safe version of "${issue.title}"`,
+            4000
+          );
+          runAnalysis(document);
+          break;
+        case "rolled-back":
+          vscode.window.showWarningMessage(
+            `Codle: that fix would have broken the file (${outcome.reason}). ` +
+              `Your code was restored — nothing changed.`
+          );
+          break;
+        case "failed":
+          vscode.window.showWarningMessage("Codle: couldn't apply the fix. Nothing changed.");
+          break;
       }
     }),
 

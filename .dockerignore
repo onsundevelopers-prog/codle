@@ -1,0 +1,14 @@
+# Root build context — only backend/ is copied into the image, but keep the
+# context small and make sure secrets can never leak into a layer.
+.git/
+.cursor/
+web/
+extension/
+samples/
+docs/
+**/.env
+**/.venv/
+**/__pycache__/
+**/node_modules/
+*.png
+*.jpg

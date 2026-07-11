@@ -45,6 +45,35 @@ export class CodleApi {
     return (await resp.json()) as AnalyzeResponse;
   }
 
+  /**
+   * Post-apply syntax check. Returns undefined when the backend can't be
+   * reached — callers treat that as "unknown" and keep the user's edit.
+   */
+  async verify(
+    language: string,
+    content: string
+  ): Promise<{ valid: boolean; error?: string | null } | undefined> {
+    try {
+      const token = await this.getToken();
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (token && token !== "dev-mock-token") {
+        headers["Authorization"] = `Bearer ${token}`;
+      }
+      const resp = await fetch(`${this.backendUrl}/api/v1/analyze/verify`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ language, content }),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!resp.ok) {
+        return undefined;
+      }
+      return (await resp.json()) as { valid: boolean; error?: string | null };
+    } catch {
+      return undefined;
+    }
+  }
+
   async healthCheck(): Promise<boolean> {
     try {
       const resp = await fetch(`${this.backendUrl}/health`, {

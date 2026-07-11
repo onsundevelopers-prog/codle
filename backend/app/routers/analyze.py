@@ -1,9 +1,16 @@
 from fastapi import APIRouter, Header, HTTPException, Request
 
+from app.analysis.fix_verify import verify_content
 from app.analysis.service import analyze_code
 from app.auth.service import decode_token, get_user
 from app.config import settings
-from app.models import AnalyzeRequest, AnalyzeResponse, UserProfile
+from app.models import (
+    AnalyzeRequest,
+    AnalyzeResponse,
+    UserProfile,
+    VerifyRequest,
+    VerifyResponse,
+)
 from app.rate_limit import check_analyze_limits
 
 router = APIRouter(prefix="/analyze", tags=["analyze"])
@@ -38,3 +45,15 @@ async def analyze(
     want_ai = user.plan in ("pro", "team") or settings.env == "development"
     use_ai = check_analyze_limits(http_request, user.id, want_ai=want_ai)
     return await analyze_code(request, use_ai=use_ai)
+
+
+@router.post("/verify", response_model=VerifyResponse)
+async def verify(
+    request: VerifyRequest,
+    authorization: str = Header(default=""),
+):
+    """Post-apply syntax check — the extension calls this right after Accept
+    to confirm the edit didn't break the file (and rolls back if it did)."""
+    _resolve_user(authorization)
+    valid, error = verify_content(request.content, request.language)
+    return VerifyResponse(valid=valid, error=error)

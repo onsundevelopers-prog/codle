@@ -1,0 +1,215 @@
+import * as vscode from "vscode";
+import { CodleApi } from "./api";
+import { StoredIssue } from "./types";
+
+/**
+ * Self-correcting Accept flow:
+ *
+ *  1. Snapshot the document.
+ *  2. Apply the fix.
+ *  3. Verify the whole file still parses (backend syntax check).
+ *  4. Valid   -> brief green checkmark, popup closes, re-analysis runs.
+ *     Invalid -> roll back to the snapshot, build a guaranteed-safe fallback
+ *                (comment-annotated original line), verify it, and type it in
+ *                with a typewriter animation. If even that fails, leave the
+ *                user's code untouched and tell them why.
+ */
+
+const checkmarkDecoration = vscode.window.createTextEditorDecorationType({
+  after: {
+    contentText: "  ✓ Codle fixed",
+    color: "#3fb950",
+    fontStyle: "italic",
+  },
+});
+
+export type ApplyOutcome =
+  | { status: "applied" }
+  | { status: "self-corrected" }
+  | { status: "rolled-back"; reason: string }
+  | { status: "failed" };
+
+function languageFor(document: vscode.TextDocument): string {
+  return document.languageId === "python" ? "python" : document.languageId;
+}
+
+/** Local instant sanity check so obviously broken fixes never touch the file. */
+function bracketsBalanced(text: string): boolean {
+  const pairs: Record<string, string> = { ")": "(", "]": "[", "}": "{" };
+  const noStrings = text.replace(
+    /('(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`)/g,
+    ""
+  );
+  const counts: Record<string, number> = { "(": 0, "[": 0, "{": 0 };
+  for (const ch of noStrings) {
+    if (ch in counts) {
+      counts[ch]++;
+    } else if (ch in pairs) {
+      counts[pairs[ch]]--;
+    }
+  }
+  return Object.values(counts).every((n) => n >= -2); // fragments may close outer scopes
+}
+
+async function replaceWholeDocument(
+  document: vscode.TextDocument,
+  newText: string
+): Promise<boolean> {
+  const fullRange = new vscode.Range(
+    document.positionAt(0),
+    document.positionAt(document.getText().length)
+  );
+  const edit = new vscode.WorkspaceEdit();
+  edit.replace(document.uri, fullRange, newText);
+  return vscode.workspace.applyEdit(edit);
+}
+
+function flashCheckmark(document: vscode.TextDocument, line: number): void {
+  const editor = vscode.window.visibleTextEditors.find(
+    (e) => e.document.uri.toString() === document.uri.toString()
+  );
+  if (!editor) {
+    return;
+  }
+  const safeLine = Math.min(line, document.lineCount - 1);
+  const range = document.lineAt(safeLine).range;
+  editor.setDecorations(checkmarkDecoration, [range]);
+  setTimeout(() => editor.setDecorations(checkmarkDecoration, []), 1800);
+}
+
+/** Type the replacement in progressively — visual only, runs after validation. */
+async function typewriterReplace(
+  document: vscode.TextDocument,
+  range: vscode.Range,
+  replacement: string
+): Promise<boolean> {
+  const editor = await vscode.window.showTextDocument(document, { preserveFocus: false });
+  // Clear the target range first
+  const cleared = await editor.edit((b) => b.replace(range, ""));
+  if (!cleared) {
+    return false;
+  }
+  const steps = Math.min(replacement.length, 40);
+  const chunk = Math.ceil(replacement.length / steps);
+  let written = 0;
+  let cursor = range.start;
+  while (written < replacement.length) {
+    const piece = replacement.slice(written, written + chunk);
+    const ok = await editor.edit((b) => b.insert(cursor, piece), {
+      undoStopBefore: false,
+      undoStopAfter: false,
+    });
+    if (!ok) {
+      return false;
+    }
+    written += piece.length;
+    const newlines = piece.split("\n").length - 1;
+    cursor = newlines
+      ? new vscode.Position(cursor.line + newlines, piece.length - piece.lastIndexOf("\n") - 1)
+      : cursor.translate(0, piece.length);
+    await new Promise((r) => setTimeout(r, 12));
+  }
+  return true;
+}
+
+function buildCommentFallback(
+  document: vscode.TextDocument,
+  line: number,
+  issue: StoredIssue
+): string {
+  const original = document.lineAt(Math.min(line, document.lineCount - 1)).text;
+  const advice = issue.suggested_fix || issue.message || "review this line";
+  if (languageFor(document) === "python") {
+    return `${original.replace(/\s+$/, "")}  # FIXME(codle): ${advice}`;
+  }
+  return `${original.replace(/\s+$/, "")} /* FIXME(codle): ${advice} */`;
+}
+
+export async function safeApplyFix(
+  api: CodleApi,
+  document: vscode.TextDocument,
+  issue: StoredIssue,
+  range: vscode.Range
+): Promise<ApplyOutcome> {
+  const fixCode = (issue.fix_code ?? "")
+    .replace(/^```[\w]*\n?/, "")
+    .replace(/\n?```$/, "");
+  const snapshot = document.getText();
+  const language = languageFor(document);
+
+  // Gate 0: instant local sanity check before we touch the file at all.
+  if (fixCode.trim() !== "" && !bracketsBalanced(fixCode)) {
+    return { status: "rolled-back", reason: "the fix had unbalanced brackets" };
+  }
+
+  // Apply (same semantics as before: deletions collapse blank lines, other
+  // fixes replace whole lines so we never splice mid-token).
+  const edit = new vscode.WorkspaceEdit();
+  if (fixCode.trim() === "") {
+    const lineRange = document.lineAt(range.start.line).rangeIncludingLineBreak;
+    const lineText = document.lineAt(range.start.line).text;
+    const remainder = (
+      lineText.slice(0, range.start.character) + lineText.slice(range.end.character)
+    ).trim();
+    if (remainder === "") {
+      edit.delete(document.uri, lineRange);
+    } else {
+      edit.replace(document.uri, range, "");
+    }
+  } else {
+    const fullRange = new vscode.Range(
+      document.lineAt(range.start.line).range.start,
+      document.lineAt(range.end.line).range.end
+    );
+    edit.replace(document.uri, fullRange, fixCode);
+  }
+
+  const applied = await vscode.workspace.applyEdit(edit);
+  if (!applied) {
+    return { status: "failed" };
+  }
+
+  // Gate 1: whole-file syntax check after the edit. Backend unreachable ->
+  // treat as unknown and keep the edit (rules may be running offline).
+  const verdict = await api.verify(language, document.getText());
+  if (!verdict || verdict.valid) {
+    flashCheckmark(document, range.start.line);
+    return { status: "applied" };
+  }
+
+  // The fix broke the file: restore the exact pre-edit state.
+  const restored = await replaceWholeDocument(document, snapshot);
+  if (!restored) {
+    // Last resort — let the user undo manually.
+    await vscode.commands.executeCommand("undo");
+  }
+
+  // Self-correction: fall back to a comment-annotated original line, which
+  // preserves indentation and cannot change program structure. Verify anyway.
+  const fallback = buildCommentFallback(document, range.start.line, issue);
+  const fallbackContent = document
+    .getText()
+    .split("\n")
+    .map((ln, i) => (i === range.start.line ? fallback : ln))
+    .join("\n");
+  const fallbackVerdict = await api.verify(language, fallbackContent);
+  if (fallbackVerdict && !fallbackVerdict.valid) {
+    return {
+      status: "rolled-back",
+      reason: verdict.error ?? "the fix would have broken the file",
+    };
+  }
+
+  const lineRange = document.lineAt(
+    Math.min(range.start.line, document.lineCount - 1)
+  ).range;
+  const typed = await typewriterReplace(document, lineRange, fallback);
+  if (!typed) {
+    return {
+      status: "rolled-back",
+      reason: verdict.error ?? "the fix would have broken the file",
+    };
+  }
+  flashCheckmark(document, range.start.line);
+  return { status: "self-corrected" };
+}

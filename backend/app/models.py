@@ -44,6 +44,16 @@ class AnalyzeResponse(BaseModel):
     analyzed_at: str
 
 
+class VerifyRequest(BaseModel):
+    language: str
+    content: str
+
+
+class VerifyResponse(BaseModel):
+    valid: bool
+    error: str | None = None
+
+
 class GoogleAuthRequest(BaseModel):
     id_token: str
 

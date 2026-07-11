@@ -1,6 +1,6 @@
 """Tests for the pre-flight fix verifier."""
 
-from app.analysis.fix_verify import apply_fix, verify_fix
+from app.analysis.fix_verify import apply_fix, verify_content, verify_fix
 
 PY = "def f(x):\n    if x > 0:\n        return eval(x)\n    return 0\n"
 JS = "function f(x) {\n  el.innerHTML = data;\n  return x;\n}\n"
@@ -43,6 +43,39 @@ def test_apply_fix_replaces_line():
     patched = apply_fix(PY, 3, "        return int(x)")
     assert "eval" not in patched
     assert "return int(x)" in patched
+
+
+def test_verify_content_valid_python():
+    valid, error = verify_content(PY, "python")
+    assert valid and error is None
+
+
+def test_verify_content_bad_indent_python():
+    broken = "def f(x):\nreturn x\n"
+    valid, error = verify_content(broken, "python")
+    assert not valid
+    assert error is not None
+
+
+def test_verify_content_unbalanced_python():
+    valid, _ = verify_content("def f(:\n    pass\n", "python")
+    assert not valid
+
+
+def test_verify_content_valid_js():
+    valid, _ = verify_content(JS, "javascript")
+    assert valid
+
+
+def test_verify_content_unbalanced_js():
+    valid, error = verify_content("function f() {\n  return 1;\n", "javascript")
+    assert not valid
+    assert error == "unbalanced brackets"
+
+
+def test_verify_content_crossed_pairs_js():
+    valid, error = verify_content("const a = ([)];\n", "javascript")
+    assert not valid
 
 
 if __name__ == "__main__":
