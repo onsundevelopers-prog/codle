@@ -51,6 +51,7 @@ Return JSON:
       "column": 0,
       "impact": "concrete user/business harm if this ships",
       "explanation": "explain like talking to a smart friend with 3 months of coding. Tiny concrete example with real values. Define jargon.",
+      "layman": "one sentence a NON-programmer understands — everyday words, zero jargon, e.g. 'Anyone could read your password because it is written directly in the file.'",
       "suggested_fix": "plain-English advice",
       "fix_code": "REQUIRED: exact working replacement for the flagged line(s) — never null, never a comment-only stub",
       "learning_insight": "one memorable rule of thumb",
@@ -74,7 +75,13 @@ fix_code rules (CRITICAL — broken fixes are worse than no fix):
 - Preserve the exact leading indentation of the original flagged line.
 - Do NOT paste an entire function/file. Do NOT add imports unless the flagged line itself is an import.
 - Prefer the smallest change that fixes the security/architecture issue (e.g. flip a condition, swap innerHTML→textContent, move a secret to process.env / os.environ).
-- If you cannot produce a safe surgical fix, set fix_code to a single valid comment line in that language explaining the fix — still valid syntax."""
+- If you cannot produce a safe surgical fix, set fix_code to a single valid comment line in that language explaining the fix — still valid syntax.
+
+Simplicity rules (CRITICAL — one-and-done fixes, never a rewrite loop):
+- The fix must be code a junior developer reads and understands INSTANTLY. No clever one-liners, no new abstractions, no helper functions, no design patterns.
+- Match the file's existing style exactly: same logging call (console.log stays console.log), same quote style, same naming. NEVER "upgrade" the developer's style.
+- A fixed line is FINAL. If a line already contains "FIXME(codle)", "Codle:", or clearly implements a standard safe pattern (textContent, parameterized query, os.environ, crypto.randomUUID, verify=True), do NOT flag it again and do NOT suggest a rewrite of it.
+- Never suggest refactoring code you previously fixed. Never replace working simple code with abstracted versions."""
 
 
 def _parse_issues(
@@ -92,6 +99,11 @@ def _parse_issues(
             abs_line = local_line + line_offset
             raw_fix = item.get("fix_code")
             original = line_at(file_content, abs_line) if file_content else ""
+
+            # Anti-loop: a line Codle already fixed (or annotated) is final —
+            # never re-flag it, or the user gets an endless rewrite cycle.
+            if "codle" in original.lower():
+                continue
             safe_fix = sanitize_fix_code(
                 raw_fix if isinstance(raw_fix, str) else None,
                 original_line=original or " ",
@@ -129,6 +141,7 @@ def _parse_issues(
                     end_column=None,
                     impact=item.get("impact", ""),
                     explanation=item.get("explanation", ""),
+                    layman=item.get("layman"),
                     suggested_fix=item.get("suggested_fix"),
                     fix_code=safe_fix,
                     learning_insight=item.get("learning_insight"),

@@ -2,7 +2,6 @@ import * as vscode from "vscode";
 import { AuthManager } from "./auth";
 import { CodleApi } from "./api";
 import { DiagnosticsManager, severityIcon } from "./diagnostics";
-import { InlineCard } from "./inlineCard";
 import { safeApplyFix } from "./safeApply";
 
 let debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -12,7 +11,6 @@ const pendingEditedLines = new Map<string, Set<number>>();
 export function activate(context: vscode.ExtensionContext): void {
   const auth = new AuthManager(context.secrets);
   const api = new CodleApi(() => auth.getToken());
-  const inlineCard = new InlineCard();
   const diagnostics = new DiagnosticsManager(api);
 
   // Status bar
@@ -122,7 +120,6 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     vscode.workspace.onDidChangeTextDocument((e) => {
       if (e.document.uri.scheme === "file") {
-        inlineCard.dispose();
         const key = e.document.uri.toString();
         let lines = pendingEditedLines.get(key);
         if (!lines) {
@@ -163,8 +160,8 @@ export function activate(context: vscode.ExtensionContext): void {
       }
     }),
 
-    // Grammarly-style: clicking on an underlined issue opens the inline card
-    // directly below the flagged code (never a side window)
+    // Grammarly-style: clicking an underlined issue opens the native VS Code
+    // hover card at the cursor (one consistent UI everywhere).
     vscode.window.onDidChangeTextEditorSelection((e) => {
       if (e.kind !== vscode.TextEditorSelectionChangeKind.Mouse) {
         return;
@@ -174,13 +171,8 @@ export function activate(context: vscode.ExtensionContext): void {
         return;
       }
       const issue = diagnostics.issueAt(e.textEditor.document.uri, selection.active);
-      if (!issue) {
-        inlineCard.dispose();
-        return;
-      }
-      const range = diagnostics.getRange(issue.id);
-      if (range) {
-        inlineCard.show(e.textEditor, issue, range);
+      if (issue) {
+        vscode.commands.executeCommand("editor.action.showHover");
       }
     }),
 
@@ -213,7 +205,12 @@ export function activate(context: vscode.ExtensionContext): void {
             md.appendMarkdown(`~~\`${issue.originalText.trim()}\`~~ → ${replacement}\n\n`);
           }
 
+          // Technical description first, then the same thing in everyday words
           md.appendMarkdown(`${issue.message}\n\n`);
+          const plain = issue.layman || issue.explanation;
+          if (plain && plain !== issue.message) {
+            md.appendMarkdown(`**In plain English:** ${plain}\n\n`);
+          }
           if (issue.best_action) {
             md.appendMarkdown(`$(compass) Best move: ${issue.best_action}\n\n`);
           }
@@ -252,7 +249,7 @@ export function activate(context: vscode.ExtensionContext): void {
       vscode.window.showInformationMessage(`Codle: Analysis complete — ${count} issue(s) found.`);
     }),
 
-    vscode.commands.registerCommand("codle.showIssue", (issueId: string) => {
+    vscode.commands.registerCommand("codle.showIssue", async (issueId: string) => {
       const issue = diagnostics.getIssue(issueId);
       const range = diagnostics.getRange(issueId);
       if (!issue || !range) {
@@ -262,12 +259,14 @@ export function activate(context: vscode.ExtensionContext): void {
         (e) => e.document.uri.toString() === issue.documentUri
       );
       if (editor) {
-        inlineCard.show(editor, issue, range, true);
+        // Native VS Code hover is the single Codle UI — no custom popups
+        editor.selection = new vscode.Selection(range.start, range.start);
+        editor.revealRange(range, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+        await vscode.commands.executeCommand("editor.action.showHover");
       }
     }),
 
     vscode.commands.registerCommand("codle.dismiss", (issueId: string) => {
-      inlineCard.dispose();
       diagnostics.dismiss(issueId);
     }),
 
@@ -290,14 +289,14 @@ export function activate(context: vscode.ExtensionContext): void {
 
       switch (outcome.status) {
         case "applied":
-          inlineCard.dispose();
           diagnostics.dismiss(issueId);
+          diagnostics.settleLine(document.uri, range.start.line);
           vscode.window.setStatusBarMessage(`$(check) Codle: fixed "${issue.title}"`, 3000);
           runAnalysis(document);
           break;
         case "self-corrected":
-          inlineCard.dispose();
           diagnostics.dismiss(issueId);
+          diagnostics.settleLine(document.uri, range.start.line);
           vscode.window.setStatusBarMessage(
             `$(check) Codle: applied a safe version of "${issue.title}"`,
             4000
@@ -317,7 +316,6 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
 
     diagnostics,
-    inlineCard,
     statusBar
   );
 }

@@ -31,6 +31,8 @@ class CodeIssue(BaseModel):
     end_column: int | None = None
     impact: str
     explanation: str
+    # One-sentence plain-English version for non-programmers
+    layman: str | None = None
     suggested_fix: str | None = None
     fix_code: str | None = None
     learning_insight: str | None = None

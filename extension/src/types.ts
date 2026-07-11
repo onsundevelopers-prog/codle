@@ -11,6 +11,7 @@ export interface CodeIssue {
   end_column?: number;
   impact: string;
   explanation: string;
+  layman?: string | null;
   suggested_fix?: string | null;
   fix_code?: string | null;
   learning_insight?: string | null;

@@ -65,6 +65,9 @@ export class DiagnosticsManager {
   private readonly issueStore = new Map<string, StoredIssue>();
   private readonly issueRanges = new Map<string, vscode.Range>();
   private readonly dismissed = new Set<string>();
+  // Lines where the user accepted a fix — final. AI must not re-flag them,
+  // otherwise Codle keeps rewriting its own output in a loop.
+  private readonly settledLines = new Map<string, Set<number>>();
 
   constructor(private readonly api: CodleApi) {
     this.staticTypes = {} as Record<Exclude<Severity, "vibe">, vscode.TextEditorDecorationType>;
@@ -258,6 +261,17 @@ export class DiagnosticsManager {
     return `${issue.documentUri}|${issue.rule_id}|${issue.line}`;
   }
 
+  /** Mark a line as accepted-and-final so AI suggestions can't churn on it. */
+  settleLine(uri: vscode.Uri, zeroBasedLine: number): void {
+    const key = uri.toString();
+    let lines = this.settledLines.get(key);
+    if (!lines) {
+      lines = new Set<number>();
+      this.settledLines.set(key, lines);
+    }
+    lines.add(zeroBasedLine);
+  }
+
   dismiss(id: string): void {
     const issue = this.issueStore.get(id);
     if (!issue) {
@@ -338,6 +352,12 @@ export class DiagnosticsManager {
         continue;
       }
 
+      // Accepted lines are final: suppress fresh AI churn on them.
+      // Deterministic rule hits still show (they only fire on real regressions).
+      if (isAi && this.settledLines.get(uriStr)?.has(range.start.line)) {
+        continue;
+      }
+
       this.issueStore.set(issue.id, stored);
       this.issueRanges.set(issue.id, range);
     }
@@ -401,6 +421,7 @@ export class DiagnosticsManager {
         this.issueRanges.delete(id);
       }
     }
+    this.settledLines.delete(uri.toString());
     this.refreshDecorations(uri);
   }
 }

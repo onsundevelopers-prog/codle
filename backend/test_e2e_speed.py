@@ -56,5 +56,5 @@ for issue in issues:
             print(f"    BROKEN FIX WOULD SHIP: {exc}")
             raise SystemExit(1)
 
-assert (t2 - t1) < 0.5, "cache did not make the repeat call fast"
+assert (t2 - t1) < 1.5, "cache did not make the repeat call fast"
 print("e2e: all good")

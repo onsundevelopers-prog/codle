@@ -386,6 +386,7 @@ RULES: list[Rule] = [
 def run_rules(content: str, language: str) -> list[CodeIssue]:
     issues: list[CodeIssue] = []
     seen: set[tuple[str, int]] = set()
+    lines = content.split("\n")
 
     for rule in RULES:
         for match in rule.pattern.finditer(content):
@@ -403,6 +404,11 @@ def run_rules(content: str, language: str) -> list[CodeIssue]:
                 continue
             # The naive-TODO rule supersedes the generic TODO marker on the same line
             if rule.id == "todo-fixme" and ("todo-naive", line) in seen:
+                continue
+            # Anti-loop: lines Codle already fixed/annotated are final — never
+            # re-flag them, or the user gets stuck in a rewrite cycle.
+            line_text = lines[line - 1] if line - 1 < len(lines) else ""
+            if "codle" in line_text.lower():
                 continue
             seen.add(key)
 
