@@ -210,12 +210,47 @@ export async function safeApplyFix(
   // The fix broke the file: restore the exact pre-edit state automatically.
   const restored = await replaceWholeDocument(document, snapshot);
   if (!restored) {
-    // Last resort — let the user undo manually.
     await vscode.commands.executeCommand("undo");
   }
 
-  // Self-correction: fall back to a comment-annotated original line, which
-  // preserves indentation and cannot change program structure. Verify anyway.
+  // Auto-repair WITHOUT another user click: ask the backend for a real fix
+  // (may add missing imports / define DB vars / rewrite the block). Verify
+  // before applying so we never leave the user with new errors.
+  const repair = await api.repair({
+    language,
+    content: snapshot,
+    line: range.start.line + 1,
+    endLine: range.end.line + 1,
+    title: issue.title,
+    message: issue.message,
+    failedFix: fixCode,
+    error: reason || "fix introduced syntax/editor errors",
+  });
+
+  if (repair?.fix_code) {
+    const startLine = Math.min(Math.max(0, repair.line - 1), document.lineCount - 1);
+    const endLine = Math.min(
+      Math.max(startLine, repair.end_line - 1),
+      document.lineCount - 1
+    );
+    const repairRange = new vscode.Range(
+      document.lineAt(startLine).range.start,
+      document.lineAt(endLine).range.end
+    );
+    const typed = await typewriterReplace(document, repairRange, repair.fix_code);
+    if (typed) {
+      const repairBroke =
+        (await api.verify(language, document.getText()))?.valid === false ||
+        (await newErrorsAfterEdit(document.uri, baselineErrors)) > 0;
+      if (!repairBroke) {
+        flashCheckmark(document, startLine);
+        return { status: "self-corrected" };
+      }
+      await replaceWholeDocument(document, snapshot);
+    }
+  }
+
+  // Last resort: comment annotation only (never invents new errors).
   const fallback = buildCommentFallback(document, range.start.line, issue);
   const fallbackContent = document
     .getText()
@@ -241,8 +276,6 @@ export async function safeApplyFix(
     };
   }
 
-  // Final automatic safety net: if even the fallback upset the language
-  // service, restore the original file — the user never has to clean up.
   const stillBroken = await newErrorsAfterEdit(document.uri, baselineErrors);
   if (stillBroken > 0) {
     await replaceWholeDocument(document, snapshot);

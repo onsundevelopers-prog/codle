@@ -13,26 +13,72 @@ export function activate(context: vscode.ExtensionContext): void {
   const api = new CodleApi(() => auth.getToken());
   const diagnostics = new DiagnosticsManager(api);
 
-  // Status bar
-  const statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
-  statusBar.command = "codle.login";
+  // Status bar (bottom-left): always shows how many Codle issues are open.
+  // Click jumps to the next issue popup.
+  const statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 1000);
+  statusBar.command = "codle.nextIssue";
   statusBar.text = "$(shield) Codle";
-  statusBar.tooltip = "Codle — click to sign in";
+  statusBar.tooltip = "Codle — click to jump to the next issue";
   statusBar.show();
 
   let analyzing = 0;
   let backendWarned = false;
+  let lastIssueCount = 0;
 
   function setStatusIdle(issueCount?: number): void {
+    if (issueCount !== undefined) {
+      lastIssueCount = issueCount;
+    }
     if (analyzing > 0) {
-      statusBar.text = "$(sync~spin) Codle: analyzing…";
+      statusBar.text = "$(sync~spin) Codle analyzing…";
       statusBar.tooltip = "Codle is analyzing your code";
-    } else if (issueCount !== undefined) {
-      statusBar.text = `$(shield) Codle: ${issueCount} issue${issueCount === 1 ? "" : "s"}`;
-      statusBar.tooltip = "Codle analysis complete";
+      statusBar.backgroundColor = undefined;
+      return;
+    }
+    const n = lastIssueCount;
+    if (n <= 0) {
+      statusBar.text = "$(check) Codle: 0 issues";
+      statusBar.tooltip = "No Codle issues in this file — click to re-check";
+      statusBar.backgroundColor = undefined;
+      statusBar.command = "codle.analyzeFile";
     } else {
-      statusBar.text = "$(shield) Codle";
-      statusBar.tooltip = "Codle is active";
+      statusBar.text = `$(warning) Codle: ${n} issue${n === 1 ? "" : "s"}`;
+      statusBar.tooltip = "Click to jump to the next Codle issue";
+      statusBar.backgroundColor = new vscode.ThemeColor("statusBarItem.warningBackground");
+      statusBar.command = "codle.nextIssue";
+    }
+  }
+
+  async function showIssueHover(issueId: string): Promise<void> {
+    const issue = diagnostics.getIssue(issueId);
+    const range = diagnostics.getRange(issueId);
+    if (!issue || !range) {
+      return;
+    }
+    const editor = vscode.window.visibleTextEditors.find(
+      (e) => e.document.uri.toString() === issue.documentUri
+    );
+    if (!editor) {
+      return;
+    }
+    editor.selection = new vscode.Selection(range.start, range.start);
+    editor.revealRange(range, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+    await vscode.commands.executeCommand("editor.action.showHover");
+  }
+
+  async function advanceToNextIssue(
+    document: vscode.TextDocument,
+    afterLineZeroBased: number
+  ): Promise<void> {
+    // Re-analyze first so the next popup reflects the post-fix file.
+    const count = await runAnalysis(document);
+    setStatusIdle(count);
+    if (count <= 0) {
+      return;
+    }
+    const next = diagnostics.getNextIssue(document.uri, afterLineZeroBased);
+    if (next) {
+      await showIssueHover(next.id);
     }
   }
 
@@ -68,12 +114,11 @@ export function activate(context: vscode.ExtensionContext): void {
   }
 
   async function refreshStatusBar(): Promise<void> {
-    const user = await auth.getUser();
-    if (user) {
-      statusBar.command = undefined;
+    const editor = vscode.window.activeTextEditor;
+    if (editor) {
+      setStatusIdle(diagnostics.getIssuesForDocument(editor.document.uri).length);
     } else {
-      statusBar.text = "$(shield) Codle: Sign in";
-      statusBar.command = "codle.login";
+      setStatusIdle(lastIssueCount);
     }
   }
 
@@ -150,6 +195,9 @@ export function activate(context: vscode.ExtensionContext): void {
         diagnostics.getIssuesForDocument(editor.document.uri).length === 0
       ) {
         scheduleAnalysis(editor.document);
+      }
+      if (editor) {
+        setStatusIdle(diagnostics.getIssuesForDocument(editor.document.uri).length);
       }
     }),
 
@@ -250,24 +298,33 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
 
     vscode.commands.registerCommand("codle.showIssue", async (issueId: string) => {
-      const issue = diagnostics.getIssue(issueId);
-      const range = diagnostics.getRange(issueId);
-      if (!issue || !range) {
+      await showIssueHover(issueId);
+    }),
+
+    vscode.commands.registerCommand("codle.nextIssue", async () => {
+      const editor = vscode.window.activeTextEditor;
+      if (!editor) {
         return;
       }
-      const editor = vscode.window.visibleTextEditors.find(
-        (e) => e.document.uri.toString() === issue.documentUri
-      );
-      if (editor) {
-        // Native VS Code hover is the single Codle UI — no custom popups
-        editor.selection = new vscode.Selection(range.start, range.start);
-        editor.revealRange(range, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
-        await vscode.commands.executeCommand("editor.action.showHover");
+      const cursorLine = editor.selection.active.line;
+      let next = diagnostics.getNextIssue(editor.document.uri, cursorLine);
+      if (!next) {
+        await runAnalysis(editor.document);
+        next = diagnostics.getNextIssue(editor.document.uri, cursorLine);
+      }
+      if (next) {
+        await showIssueHover(next.id);
+      } else {
+        vscode.window.showInformationMessage("Codle: no issues in this file.");
       }
     }),
 
     vscode.commands.registerCommand("codle.dismiss", (issueId: string) => {
       diagnostics.dismiss(issueId);
+      const editor = vscode.window.activeTextEditor;
+      if (editor) {
+        setStatusIdle(diagnostics.getIssuesForDocument(editor.document.uri).length);
+      }
     }),
 
     vscode.commands.registerCommand("codle.applyFix", async (issueId: string) => {
@@ -283,25 +340,24 @@ export function activate(context: vscode.ExtensionContext): void {
       const uri = vscode.Uri.parse(issue.documentUri);
       const document = await vscode.workspace.openTextDocument(uri);
       await vscode.window.showTextDocument(document, { preserveFocus: false });
+      const acceptedLine = range.start.line;
 
-      // Snapshot → apply → verify → checkmark, or rollback + self-correct.
+      // Snapshot → apply → verify → auto-repair if needed → never leave new errors.
       const outcome = await safeApplyFix(api, document, issue, range);
 
       switch (outcome.status) {
         case "applied":
-          diagnostics.dismiss(issueId);
-          diagnostics.settleLine(document.uri, range.start.line);
-          vscode.window.setStatusBarMessage(`$(check) Codle: fixed "${issue.title}"`, 3000);
-          runAnalysis(document);
-          break;
         case "self-corrected":
           diagnostics.dismiss(issueId);
-          diagnostics.settleLine(document.uri, range.start.line);
+          diagnostics.settleLine(document.uri, acceptedLine);
           vscode.window.setStatusBarMessage(
-            `$(check) Codle: applied a safe version of "${issue.title}"`,
-            4000
+            outcome.status === "applied"
+              ? `$(check) Codle: fixed "${issue.title}"`
+              : `$(check) Codle: auto-repaired "${issue.title}"`,
+            3000
           );
-          runAnalysis(document);
+          // Automatically open the next issue popup — no extra click.
+          await advanceToNextIssue(document, acceptedLine);
           break;
         case "rolled-back":
           vscode.window.showWarningMessage(

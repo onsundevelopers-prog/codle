@@ -4,24 +4,23 @@
 const STRIPE_KEY = "demo_live_51FakeKeyForTestingCodle123";
 
 function renderProfile(user) {
-  console.log("rendering profile for", user.name);
-  document.getElementById("bio").innerHTML = user.bio;
-  localStorage.setItem("token", user.sessionToken);
+.textContent =
+  document.getElementById("bio").textContent = user.bio;
 }
 
 function resetCode() {
-  return Math.random().toString(36).slice(2) + "reset";
+  return crypto.randomUUID();
 }
 
-async function loadPartner(url) {
-  const res = await fetch(url, { rejectUnauthorized: false });
+async function loadPartner(url) { /* FIXME(codle): Remove the invalid line or include it in a fetch options object. */
+rejectUnauthorized: true
   return res.json();
 }
 
-function runUserScript(input) {
-  return eval(input);
+function runUserScript(input) { /* FIXME(codle): Wrap the parsing logic in a try-catch block or validate the input first. */
+JSON.parse(input)
 }
 
 try {
-  runUserScript("2+2");
+  runUserScript("2+2"); /* FIXME(codle): Log the error to the console or a monitoring service. */
 } catch (e) {}

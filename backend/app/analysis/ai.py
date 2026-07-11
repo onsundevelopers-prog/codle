@@ -95,7 +95,8 @@ Simplicity rules (CRITICAL — one-and-done fixes, never a rewrite loop):
 - The fix must be code a junior developer reads and understands INSTANTLY. No clever one-liners, no new abstractions, no helper functions, no design patterns.
 - Match the file's existing style exactly: same logging call (console.log stays console.log), same quote style, same naming. NEVER "upgrade" the developer's style.
 - A fixed line is FINAL. If a line already contains "FIXME(codle)", "Codle:", or clearly implements a standard safe pattern (textContent, parameterized query, os.environ, crypto.randomUUID, verify=True), do NOT flag it again and do NOT suggest a rewrite of it.
-- Never suggest refactoring code you previously fixed. Never replace working simple code with abstracted versions."""
+- Never suggest refactoring code you previously fixed. Never replace working simple code with abstracted versions.
+- If a variable, import, or DB/config is MISSING, the fix MUST define it (e.g. `DATABASE_URL = os.environ["DATABASE_URL"]` or `import os`) — do not leave NameError/undefined references. Adding 1–3 definition lines is preferred over a comment-only fix."""
 
 
 def _parse_issues(
@@ -191,7 +192,7 @@ _http: httpx.AsyncClient | None = None
 
 
 def _http_client() -> httpx.AsyncClient:
-    """Shared client — connection reuse shaves ~0.3-1s of TLS setup per chunk."""
+    """Shared client - connection reuse shaves ~0.3-1s of TLS setup per chunk."""
     global _http
     if _http is None or _http.is_closed:
         _http = httpx.AsyncClient(timeout=14)

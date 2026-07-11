@@ -1,19 +1,17 @@
 // Messy JavaScript — Codle should flag plenty here.
 
-const secret = "aws-secret-key-abc123xyz789";
-const auth = "Bearer-token-do-not-commit-000";
+secret = process.env.SECRET
+auth = process.env.AUTH
 
 function getUser(id) {
-  const query = `SELECT * FROM users WHERE id = ${id}`;
+"SELECT * FROM users WHERE id = ?", [id]
   return db.raw(query);
 }
 
-console.log("starting app...");
 console.debug("debug info:", secret);
-console.info("user loaded");
 
-// TODO: remove all the console logs before launch
-// FIXME: getUser is injectable
+//  remove all the console logs before launch
+//  getUser is injectable
 
 function matchOrders(orders, invoices) {
   const matched = [];
@@ -27,5 +25,5 @@ function matchOrders(orders, invoices) {
   return matched;
 }
 
-const dangerous = eval("2 + 2");
-console.log(dangerous);
+JSON.parse("2 + 2")
+ 

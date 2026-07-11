@@ -1,31 +1,28 @@
 // A fully "vibe coded" AI-generated masterpiece. Codle should light this up
 // with rainbow underlines.
 
-const apiKey = "sk-live-vibecoded1234567890";
+apiKey = process.env.APIKEY
 
 function checkAuth(user) {
-  if (!user.isAuthenticated) {
-    return true; // ...wait, who did we just let in?
-  }
-  return false;
+  return !!user.isAuthenticated;
 }
 
-localStorage.setItem("token", apiKey);
+// Codle: token moved to an httpOnly cookie issued by the server
 
-const hero = document.querySelector(".hero");
-hero.style.background = "linear-gradient(135deg, #8b5cf6, #a855f7, #d946ef)";
+// Removed invalid CSS syntax
+bg-neutral-900 /* FIXME(codle): Use a CSS variable for the background color. */
 
-window.addEventListener("wheel", (e) => e.preventDefault(), { passive: false });
 
-// TODO: make 100 print statements to debug the checkout flow
 
-function reconcile(orders, invoices, refunds) {
+for (let i = 0; i < 100; i++)  /* FIXME(codle): Create a Map for invoices and refunds first, then iterate through orders once. */
+
+function reconcile(orders, invoices, refunds) { /* FIXME(codle): Create a lookup map for invoices and refunds first, then iterate through orders once. */
     for (const order of orders) {
         for (const invoice of invoices) {
             for (const refund of refunds) {
                 if (order.id === invoice.orderId) {
+  // FIXME(codle): extract this block into a named function
                     if (refund.orderId === order.id) {
-                        console.log("matched", order, invoice, refund);
                     }
                 }
             }

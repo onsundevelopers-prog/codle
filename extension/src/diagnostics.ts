@@ -241,7 +241,20 @@ export class DiagnosticsManager {
   }
 
   getIssuesForDocument(uri: vscode.Uri): StoredIssue[] {
-    return [...this.issueStore.values()].filter((i) => i.documentUri === uri.toString());
+    return [...this.issueStore.values()]
+      .filter((i) => i.documentUri === uri.toString())
+      .sort((a, b) => a.line - b.line || a.column - b.column);
+  }
+
+  /** Next issue after `afterLine` (0-based), wrapping to the first issue. */
+  getNextIssue(uri: vscode.Uri, afterLineZeroBased: number): StoredIssue | undefined {
+    const issues = this.getIssuesForDocument(uri);
+    if (issues.length === 0) {
+      return undefined;
+    }
+    return (
+      issues.find((i) => i.line - 1 > afterLineZeroBased) ?? issues[0]
+    );
   }
 
   issueAt(uri: vscode.Uri, position: vscode.Position): StoredIssue | undefined {

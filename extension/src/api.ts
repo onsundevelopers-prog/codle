@@ -74,6 +74,62 @@ export class CodleApi {
     }
   }
 
+  /**
+   * Auto-repair a broken Accept: may add imports / define missing vars.
+   * Returns null when no verified repair is available.
+   */
+  async repair(params: {
+    language: string;
+    content: string;
+    line: number;
+    endLine?: number;
+    title: string;
+    message: string;
+    failedFix: string;
+    error: string;
+  }): Promise<{ fix_code: string; line: number; end_line: number } | null> {
+    try {
+      const token = await this.getToken();
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (token && token !== "dev-mock-token") {
+        headers["Authorization"] = `Bearer ${token}`;
+      }
+      const resp = await fetch(`${this.backendUrl}/api/v1/analyze/repair`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          language: params.language,
+          content: params.content,
+          line: params.line,
+          end_line: params.endLine,
+          title: params.title,
+          message: params.message,
+          failed_fix: params.failedFix,
+          error: params.error,
+        }),
+        signal: AbortSignal.timeout(25000),
+      });
+      if (!resp.ok) {
+        return null;
+      }
+      const data = (await resp.json()) as {
+        fix_code?: string | null;
+        line?: number | null;
+        end_line?: number | null;
+      };
+      if (!data.fix_code || !data.line) {
+        return null;
+      }
+      return {
+        fix_code: data.fix_code,
+        line: data.line,
+        end_line: data.end_line ?? data.line,
+      };
+    } catch {
+      return null;
+    }
+  }
+
   async healthCheck(): Promise<boolean> {
     try {
       const resp = await fetch(`${this.backendUrl}/health`, {

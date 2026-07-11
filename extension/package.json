@@ -27,6 +27,10 @@
         "title": "Codle: Analyze Current File"
       },
       {
+        "command": "codle.nextIssue",
+        "title": "Codle: Next Issue"
+      },
+      {
         "command": "codle.showIssue",
         "title": "Codle: Show Issue Details"
       },

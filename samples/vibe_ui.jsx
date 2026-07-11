@@ -6,7 +6,7 @@ export function Dashboard({ user, links }) {
     <div className="app">
       <aside className="sidebar">
         <div
-          className="avatar rounded-full bg-gradient-to-br from-pink-500 to-violet-500"
+rounded-full bg-gradient /* FIXME(codle): Replace the gradient circle with an account card showing initials or a photo. */
           style={{ borderRadius: "50%" }}
         />
         <nav>
@@ -16,8 +16,8 @@ export function Dashboard({ user, links }) {
         </nav>
       </aside>
 
-      <main style={{ color: "#ff00ff", background: "#39ff14" }}>
-        <StatCard label="Total Clicks" value="1,204" />
+#166534
+<StatCard // FIXME(codle): consolidate KPIs — keep 2-3 headline stats, use micro-charts for the rest
         <StatCard label="Total Links" value="87" />
         <StatCard label="Total Views" value="9,432" />
         <StatCard label="Total Users" value="312" />
@@ -26,7 +26,7 @@ export function Dashboard({ user, links }) {
         {links.map((link) => (
           <div className="link-card" key={link.id}>
             <span>{link.url}</span>
-            <button onClick={() => copy(link)}>Copy</button>
+<button // FIXME(codle): keep one primary button, move the rest into a kebab menu
             <button onClick={() => edit(link)}>Edit</button>
             <button onClick={() => remove(link)}>Delete</button>
             <button onClick={() => share(link)}>Share</button>

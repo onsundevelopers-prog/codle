@@ -56,6 +56,23 @@ class VerifyResponse(BaseModel):
     error: str | None = None
 
 
+class RepairRequest(BaseModel):
+    language: str
+    content: str
+    line: int = Field(ge=1)
+    end_line: int | None = None
+    title: str = ""
+    message: str = ""
+    failed_fix: str = ""
+    error: str = ""
+
+
+class RepairResponse(BaseModel):
+    fix_code: str | None = None
+    line: int | None = None
+    end_line: int | None = None
+
+
 class GoogleAuthRequest(BaseModel):
     id_token: str
 

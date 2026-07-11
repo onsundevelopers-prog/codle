@@ -1,12 +1,15 @@
 from fastapi import APIRouter, Header, HTTPException, Request
 
 from app.analysis.fix_verify import verify_content
+from app.analysis.repair import repair_broken_fix
 from app.analysis.service import analyze_code
 from app.auth.service import decode_token, get_user
 from app.config import settings
 from app.models import (
     AnalyzeRequest,
     AnalyzeResponse,
+    RepairRequest,
+    RepairResponse,
     UserProfile,
     VerifyRequest,
     VerifyResponse,
@@ -57,3 +60,27 @@ async def verify(
     _resolve_user(authorization)
     valid, error = verify_content(request.content, request.language)
     return VerifyResponse(valid=valid, error=error)
+
+
+@router.post("/repair", response_model=RepairResponse)
+async def repair(
+    request: RepairRequest,
+    authorization: str = Header(default=""),
+):
+    """When Accept breaks the file, generate a verified working repair
+    (may add imports / define missing vars / fix DB config) — no user click."""
+    _resolve_user(authorization)
+    result = await repair_broken_fix(
+        content=request.content,
+        language=request.language,
+        line=request.line,
+        line_end=request.end_line,
+        title=request.title,
+        message=request.message,
+        failed_fix=request.failed_fix,
+        error=request.error,
+    )
+    if not result:
+        return RepairResponse()
+    fix_code, start, stop = result
+    return RepairResponse(fix_code=fix_code, line=start, end_line=stop)

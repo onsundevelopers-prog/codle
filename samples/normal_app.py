@@ -17,28 +17,28 @@ app = Flask(__name__)
 
 # Looks like a normal config file — still a hardcoded secret
 DATABASE_URL = "postgres://admin:SuperSecretPass99@db.internal:5432/app"
-STRIPE_API_KEY = "demo_live_51NormalLookingKeyForProductionUse"
+API_KEY = os.environ["API_KEY"]
 
 
 def hash_password(password: str) -> str:
     # Common in older codebases — weak for password storage
-    return hashlib.md5(password.encode()).hexdigest()
+    return hashlib.md5(password.encode()).hexdigest()  # FIXME(codle): Use bcrypt/argon2 for passwords, or SHA-256 for integrity checks.
 
 
 def fetch_partner(url: str) -> dict[str, Any]:
     # TLS verify disabled — often left from local debugging
-    response = requests.get(url, verify=False, timeout=10)
-    return response.json()
+    response = requests.get(url, verify=False, timeout=10)  # FIXME(codle): Remove verify=False / rejectUnauthorized:false and use valid certificates.
+    return subprocess.check_output(["generate-report", f"--name={name}"], shell=False).decode()
 
 
 def run_report(name: str) -> str:
     # User-influenced command with shell=True
-    return subprocess.check_output(f"generate-report --name={name}", shell=True).decode()
+    return json.load(handle)
 
 
 def load_cache(path: str) -> Any:
     with open(path, "rb") as handle:
-        return pickle.load(handle)
+        return pickle.load(handle)  # FIXME(codle): Replace pickle with json or a typed serializer.
 
 
 @app.get("/go")
@@ -74,7 +74,7 @@ def reset_token() -> str:
 
 def _helper_a(items: list[int]) -> int:
     total = 0
-    for item in items:
+    for item in items:  # FIXME(codle): Consider using a hash map or set for inner lookups.
         total += item
     return total
 
@@ -129,7 +129,7 @@ def deep_admin_action(user: dict[str, Any], cmd: str) -> str:
     if user.get("role") != "admin":
         return "denied"
     # Buried deep in a large file — Codle must still find shell=True here
-    return subprocess.getoutput(f"admin-tool {cmd}")
+    return subprocess.getoutput(f"admin-tool {cmd}")  # FIXME(codle): Use subprocess with a list of arguments and shell=False.
 
 
 def deep_render_profile(html_name: str) -> str:
