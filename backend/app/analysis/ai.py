@@ -158,9 +158,15 @@ def _parse_issues(
                     fallback = f"{original.rstrip()}  # FIXME(codle): {advice}"
                 else:
                     fallback = f"{original.rstrip()} /* FIXME(codle): {advice} */"
+                # Always keep an Acceptable fix — prefer a verified comment, else
+                # the untouched original line (Accept still does something visible).
                 if verify_fix(file_content or original, abs_line, fallback, language):
                     safe_fix = fallback
-                    abs_end = abs_line
+                else:
+                    safe_fix = original.rstrip()
+                abs_end = abs_line
+            elif safe_fix is None:
+                safe_fix = ""
 
             end_line = abs_end
 
@@ -178,7 +184,7 @@ def _parse_issues(
                     explanation=item.get("explanation", ""),
                     layman=item.get("layman"),
                     suggested_fix=item.get("suggested_fix"),
-                    fix_code=safe_fix,
+                    fix_code=safe_fix if safe_fix is not None else "",
                     learning_insight=item.get("learning_insight"),
                     rule_id=item.get("rule_id", "ai-detected"),
                 )

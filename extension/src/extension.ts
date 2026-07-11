@@ -246,9 +246,10 @@ export function activate(context: vscode.ExtensionContext): void {
 
           md.appendMarkdown(`**${severityIcon(issue.severity)} ${issue.title}**\n\n`);
 
-          if (issue.fix_code !== null && issue.fix_code !== undefined) {
-            const replacement = issue.fix_code.trim()
-              ? `**\`${issue.fix_code.trim()}\`**`
+          const hasFix = issue.fix_code !== null && issue.fix_code !== undefined;
+          if (hasFix) {
+            const replacement = issue.fix_code!.trim()
+              ? `**\`${issue.fix_code!.trim()}\`**`
               : "*(remove)*";
             md.appendMarkdown(`~~\`${issue.originalText.trim()}\`~~ → ${replacement}\n\n`);
           }
@@ -263,12 +264,12 @@ export function activate(context: vscode.ExtensionContext): void {
             md.appendMarkdown(`$(compass) Best move: ${issue.best_action}\n\n`);
           }
           md.appendMarkdown(`---\n\n`);
+          // Always show Accept — if no fix_code came from the backend, applyFix
+          // synthesizes a safe full-line fallback so the button never vanishes.
           md.appendMarkdown(
-            (issue.fix_code !== null && issue.fix_code !== undefined
-              ? `[$(check) Accept](command:codle.applyFix?${args} "Apply this fix") &nbsp;&nbsp; `
-              : "") +
+            `[$(check) Accept](command:codle.applyFix?${args} "Apply this fix") &nbsp;&nbsp; ` +
               `[$(close) Decline](command:codle.dismiss?${args} "Decline this issue") &nbsp;&nbsp; ` +
-              `[$(book) Explain](command:codle.showIssue?${args} "Open the Codle card")`
+              `[$(book) Explain](command:codle.showIssue?${args} "Show more detail")`
           );
 
           return new vscode.Hover(md, diagnostics.getRange(issue.id));
@@ -329,7 +330,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
     vscode.commands.registerCommand("codle.applyFix", async (issueId: string) => {
       const issue = diagnostics.getIssue(issueId);
-      if (!issue || issue.fix_code === null || issue.fix_code === undefined) {
+      if (!issue) {
         return;
       }
       const range = diagnostics.getRange(issueId);
@@ -341,6 +342,16 @@ export function activate(context: vscode.ExtensionContext): void {
       const document = await vscode.workspace.openTextDocument(uri);
       await vscode.window.showTextDocument(document, { preserveFocus: false });
       const acceptedLine = range.start.line;
+
+      // If the backend omitted fix_code, still Accept with a safe full-line note.
+      if (issue.fix_code === null || issue.fix_code === undefined) {
+        const lineText = document.lineAt(acceptedLine).text;
+        const advice = issue.suggested_fix || issue.message || "review this line";
+        const isPy = document.languageId === "python";
+        issue.fix_code = isPy
+          ? `${lineText.replace(/\s+$/, "")}  # FIXME(codle): ${advice}`
+          : `${lineText.replace(/\s+$/, "")} /* FIXME(codle): ${advice} */`;
+      }
 
       // Snapshot → apply → verify → auto-repair if needed → never leave new errors.
       const outcome = await safeApplyFix(api, document, issue, range);
