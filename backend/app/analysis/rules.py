@@ -455,7 +455,27 @@ def run_rules(content: str, language: str) -> list[CodeIssue]:
             if rule.fix_pattern is not None and rule.fix_replacement is not None:
                 fix_code = rule.fix_pattern.sub(rule.fix_replacement, target_text)
             if fix_code is None:
-                fix_code = generate_fix(rule.id, target_text, language, col, rule.suggested_fix)
+                fix_code = generate_fix(
+                    rule.id,
+                    target_text,
+                    language,
+                    col,
+                    rule.suggested_fix,
+                    line_text=line_text,
+                )
+
+            # CSS/HTML spacing & design rules: always replace the FULL line so
+            # Accept never wipes property names (padding:, margin:, etc.).
+            css_full_line = rule.id in {
+                "vibe-off-scale-spacing",
+                "vibe-gradient-text",
+                "vibe-placeholder-copy",
+            } or (
+                language.lower() in {"css", "scss", "less", "html"}
+                and ":" in line_text
+            )
+            issue_col = 0 if css_full_line else col
+            issue_end_col = len(line_text) if css_full_line else col + len(target_text)
 
             issues.append(
                 CodeIssue(
@@ -464,9 +484,9 @@ def run_rules(content: str, language: str) -> list[CodeIssue]:
                     title=rule.title,
                     message=rule.message,
                     line=line,
-                    column=col,
+                    column=issue_col,
                     end_line=line,
-                    end_column=col + len(target_text),
+                    end_column=issue_end_col,
                     impact=rule.impact,
                     explanation=rule.explanation,
                     suggested_fix=rule.suggested_fix,
@@ -555,9 +575,15 @@ def run_rules(content: str, language: str) -> list[CodeIssue]:
     ) -> None:
         first = matches[0]
         line = content[: first.start()].count("\n") + 1
-        last_newline = content.rfind("\n", 0, first.start())
-        col = first.start() - (last_newline + 1) if last_newline >= 0 else first.start()
-        comment = "#" if language.lower() == "python" else "//"
+        line_text = lines[line - 1] if line - 1 < len(lines) else first.group(0)
+        if "codle" in line_text.lower():
+            return
+        comment = "/*" if language.lower() in {"css", "scss", "less", "html"} else "//"
+        # Always keep the FULL line — never replace with just the matched token.
+        if comment == "/*":
+            fix = f"{line_text.rstrip()} /* FIXME(codle): {advice} */"
+        else:
+            fix = f"{line_text.rstrip()} // FIXME(codle): {advice}"
         issues.append(
             CodeIssue(
                 id=str(uuid.uuid4()),
@@ -565,14 +591,14 @@ def run_rules(content: str, language: str) -> list[CodeIssue]:
                 title=title,
                 message=message,
                 line=line,
-                column=col,
+                column=0,
                 end_line=line,
-                end_column=col + len(first.group(0)),
+                end_column=len(line_text),
                 impact=impact,
                 explanation=explanation,
                 learning_insight=insight,
                 suggested_fix=advice,
-                fix_code=f"{first.group(0)} {comment} FIXME(codle): {advice}",
+                fix_code=fix,
                 rule_id=rule_id,
             )
         )

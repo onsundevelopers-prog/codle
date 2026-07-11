@@ -3,15 +3,69 @@
 The user should never have to write the fix themselves: when a precise
 transform isn't possible we still produce a best-effort rewrite, and as a
 last resort a valid-code fallback so Accept always exists.
+
+CRITICAL for CSS/HTML: the editor replaces the FULL LINE with fix_code.
+Never return a bare fragment like "50px" or a comment-only stub — that
+deletes property names (padding:, margin:, etc.) and corrupts the stylesheet.
 """
 
 import re
 
 PY_LANGS = {"python"}
+CSS_LANGS = {
+    "css",
+    "scss",
+    "less",
+    "html",
+    "htm",
+    "vue",
+    "svelte",
+    "javascriptreact",
+    "typescriptreact",
+    "jsx",
+    "tsx",
+}
+SPACING_SCALE = (4, 8, 12, 16, 24, 32, 48, 64)
 
 
 def _is_python(language: str) -> bool:
     return language.lower() in PY_LANGS
+
+
+def _is_css_like(language: str) -> bool:
+    lang = language.lower()
+    return lang in CSS_LANGS or "css" in lang or "html" in lang
+
+
+def _snap_px(value: int) -> int:
+    return min(SPACING_SCALE, key=lambda step: abs(step - value))
+
+
+def _fix_off_scale_spacing(
+    matched_text: str, language: str, line_text: str | None = None
+) -> str | None:
+    """Snap off-scale px on the FULL line so CSS property names are preserved."""
+    m = re.search(r"(\d+)px\b", matched_text)
+    if not m:
+        return None
+    original = int(m.group(1))
+    snapped = _snap_px(original)
+    if snapped == original:
+        return None
+
+    base = line_text if line_text is not None else matched_text
+    # Replace only the first matching off-scale value on that line
+    fixed, count = re.subn(rf"\b{original}px\b", f"{snapped}px", base, count=1)
+    if count == 0:
+        return None
+    return fixed
+
+
+def _css_safe_line_comment(line_text: str, advice: str) -> str:
+    stripped = line_text.rstrip()
+    if "/*" in stripped and "*/" in stripped:
+        return stripped
+    return f"{stripped} /* FIXME(codle): {advice} */"
 
 
 def _fix_secret(text: str, language: str) -> str | None:
@@ -182,24 +236,44 @@ def generate_fix(
     language: str,
     col: int,
     suggested_fix: str | None,
+    line_text: str | None = None,
 ) -> str:
-    """Always returns replacement code for the matched span."""
+    """Always returns replacement code for the FULL LINE the editor will replace.
+
+    Never return a bare match fragment for CSS/HTML — that deletes property names.
+    """
     if rule_id == "empty-catch":
         result = _fix_empty_catch(matched_text, language, col)
         if result:
             return result
 
-    generator = GENERATORS.get(rule_id)
-    if generator:
-        result = generator(matched_text, language)
+    if rule_id == "vibe-off-scale-spacing":
+        result = _fix_off_scale_spacing(matched_text, language, line_text)
         if result is not None:
             return result
 
-    # Fallback: keep the code valid and inject the guidance where the
-    # developer is looking. Multi-line matches are clamped to the first
-    # line by the client, so an end-of-line comment is always safe there.
-    first_line = matched_text.split("\n")[0]
+    generator = GENERATORS.get(rule_id)
+    if generator and rule_id != "vibe-off-scale-spacing":
+        result = generator(matched_text, language)
+        if result is not None:
+            # CSS/HTML: if the generator returned a fragment shorter than the
+            # line and the line looks like a declaration, keep the full line.
+            if (
+                line_text
+                and _is_css_like(language)
+                and ":" in line_text
+                and result.strip()
+                and len(result.strip()) < len(line_text.strip()) // 2
+            ):
+                pass  # fall through to safe full-line comment
+            else:
+                return result
+
     advice = suggested_fix or "review this code"
+    # Prefer the full source line so Accept never wipes CSS property names.
+    base = (line_text if line_text is not None else matched_text).split("\n")[0]
     if _is_python(language):
-        return f"{first_line}  # FIXME(codle): {advice}"
-    return f"{first_line} /* FIXME(codle): {advice} */"
+        return f"{base.rstrip()}  # FIXME(codle): {advice}"
+    if _is_css_like(language) or (line_text and ":" in line_text and "px" in matched_text):
+        return _css_safe_line_comment(base, advice)
+    return f"{base.rstrip()} /* FIXME(codle): {advice} */"

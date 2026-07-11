@@ -96,7 +96,16 @@ Simplicity rules (CRITICAL — one-and-done fixes, never a rewrite loop):
 - Match the file's existing style exactly: same logging call (console.log stays console.log), same quote style, same naming. NEVER "upgrade" the developer's style.
 - A fixed line is FINAL. If a line already contains "FIXME(codle)", "Codle:", or clearly implements a standard safe pattern (textContent, parameterized query, os.environ, crypto.randomUUID, verify=True), do NOT flag it again and do NOT suggest a rewrite of it.
 - Never suggest refactoring code you previously fixed. Never replace working simple code with abstracted versions.
-- If a variable, import, or DB/config is MISSING, the fix MUST define it (e.g. `DATABASE_URL = os.environ["DATABASE_URL"]` or `import os`) — do not leave NameError/undefined references. Adding 1–3 definition lines is preferred over a comment-only fix."""
+- If a variable, import, or DB/config is MISSING, the fix MUST define it (e.g. `DATABASE_URL = os.environ["DATABASE_URL"]` or `import os`) — do not leave NameError/undefined references. Adding 1–3 definition lines is preferred over a comment-only fix.
+
+CSS / HTML / Tailwind rules (CRITICAL — never corrupt stylesheets):
+- When fixing CSS, ALWAYS replace the ENTIRE declaration line including the property name.
+  GOOD: `    padding: 32px;`   BAD: `32px` or `50px /* comment */` (that deletes `padding:`).
+- Off-scale spacing (17px, 21px, 35px, 50px…): snap the NUMBER only, keep the property:
+  `padding: 50px` → `padding: 48px`. Scale: 4, 8, 12, 16, 24, 32, 48, 64.
+- Never invent orphan hex colors, orphan lengths, or broken braces inside <style>.
+- For Tailwind classNames, swap utility tokens in place (`p-[17px]` → `p-4`, `rounded-2xl` → `rounded-lg`) — never delete the attribute or surrounding JSX.
+- Apply the full vibe-coded checklist (generic UI, centered layouts, random spacing, typography chaos, color zoo, gradient overuse, shadow/radius addiction, placeholder copy, card walls, missing empty states, etc.) and fix toward a clear visual identity, consistent systems, and task-focused UX."""
 
 
 def _parse_issues(

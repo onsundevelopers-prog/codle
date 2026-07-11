@@ -118,17 +118,25 @@ def verify_fix(
     """True if replacing lines line..line_end with `fix` won't introduce a syntax error."""
     if not fix.strip():
         return True
+    # Never allow orphan CSS values as a "fix"
+    if re.match(r"^\s*\d+(?:px|rem|em|%)\b", fix) and ":" not in fix.split("\n")[0]:
+        return False
     if language.lower() == "python":
         return _verify_python(content, line_1based, fix, line_end_1based)
+    lang = language.lower()
+    if lang in {"css", "scss", "less", "html", "htm"} or "css" in lang or "html" in lang:
+        patched = apply_fix(content, line_1based, fix, line_end_1based)
+        ok, _ = _verify_css_html(patched)
+        return ok
     return _verify_generic(content, line_1based, fix, language, line_end_1based)
 
 
 def verify_content(content: str, language: str) -> tuple[bool, str | None]:
     """Whole-file validity check used after the editor applies a fix.
 
-    Returns (valid, error). For Python this is a real parse; for other
-    languages it is a bracket/structure sanity check (still catches the
-    fixes that most often break files: unbalanced brackets and crossed pairs).
+    Returns (valid, error). For Python this is a real parse; for CSS/HTML it
+    catches orphan values and broken braces; for other languages it is a
+    bracket/structure sanity check.
     """
     if language.lower() == "python":
         try:
@@ -139,9 +147,37 @@ def verify_content(content: str, language: str) -> tuple[bool, str | None]:
         except (ValueError, MemoryError, RecursionError) as exc:
             return False, str(exc)
 
+    lang = language.lower()
+    if lang in {"css", "scss", "less", "html", "htm"} or "css" in lang or "html" in lang:
+        return _verify_css_html(content)
+
     profile = _bracket_profile(content, language)
     if profile is None:
         return False, "crossed bracket pairs"
     if profile != (0, 0, 0):
         return False, "unbalanced brackets"
+    return True, None
+
+
+def _verify_css_html(content: str) -> tuple[bool, str | None]:
+    """Reject the corruption patterns Codle used to create in stylesheets."""
+    # Orphan length values that lost their property name (the bug we fixed)
+    for i, line in enumerate(content.split("\n"), start=1):
+        stripped = line.strip()
+        if re.match(r"^\d+(?:px|rem|em|%)\b", stripped) and ":" not in stripped:
+            return False, f"line {i}: orphan CSS value (missing property name)"
+        if re.match(r"^#[0-9a-fA-F]{3,8}\s*;?\s*$", stripped):
+            return False, f"line {i}: orphan hex color (missing property name)"
+        if re.match(r"^\d+(?:px|rem|em|%)\s*/\*", stripped):
+            return False, f"line {i}: orphan CSS value with comment"
+
+    # Brace balance inside <style> or whole CSS files
+    style_chunks = re.findall(r"(?is)<style[^>]*>(.*?)</style>", content)
+    css_text = "\n".join(style_chunks) if style_chunks else content
+    # Strip CSS comments before counting braces
+    css_text = re.sub(r"/\*.*?\*/", "", css_text, flags=re.S)
+    opens = css_text.count("{")
+    closes = css_text.count("}")
+    if opens != closes:
+        return False, "unbalanced CSS braces"
     return True, None

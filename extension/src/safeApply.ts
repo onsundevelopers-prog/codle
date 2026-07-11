@@ -133,7 +133,18 @@ function buildCommentFallback(
 ): string {
   const original = document.lineAt(Math.min(line, document.lineCount - 1)).text;
   const advice = issue.suggested_fix || issue.message || "review this line";
-  if (languageFor(document) === "python") {
+  const lang = languageFor(document);
+  // CSS/HTML: NEVER return a bare value — keep the full declaration line.
+  if (
+    lang === "css" ||
+    lang === "scss" ||
+    lang === "less" ||
+    lang === "html" ||
+    (original.includes(":") && /\d+px/.test(original))
+  ) {
+    return `${original.replace(/\s+$/, "")} /* FIXME(codle): ${advice} */`;
+  }
+  if (lang === "python") {
     return `${original.replace(/\s+$/, "")}  # FIXME(codle): ${advice}`;
   }
   return `${original.replace(/\s+$/, "")} /* FIXME(codle): ${advice} */`;
@@ -156,6 +167,17 @@ export async function safeApplyFix(
   // Gate 0: instant local sanity check before we touch the file at all.
   if (fixCode.trim() !== "" && !bracketsBalanced(fixCode)) {
     return { status: "rolled-back", reason: "the fix had unbalanced brackets" };
+  }
+
+  // CSS/HTML safety: never apply a fix that would wipe a property name
+  // (e.g. replacing "    padding: 50px;" with "50px /* FIXME */").
+  const originalLine = document.lineAt(range.start.line).text;
+  if (
+    originalLine.includes(":") &&
+    !fixCode.includes(":") &&
+    /^\s*\d+(?:px|rem|em|%)/.test(fixCode.trim())
+  ) {
+    return { status: "rolled-back", reason: "CSS fix would delete the property name" };
   }
 
   // Apply (same semantics as before: deletions collapse blank lines, other

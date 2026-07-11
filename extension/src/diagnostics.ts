@@ -335,12 +335,18 @@ export class DiagnosticsManager {
       // Prefer full-line ranges for AI fixes so Accept replaces a whole statement
       // instead of splicing mid-expression (which creates syntax errors).
       const isAi = issue.rule_id.startsWith("ai-") || issue.rule_id === "ai-detected";
+      const isCssLike =
+        document.languageId === "css" ||
+        document.languageId === "scss" ||
+        document.languageId === "less" ||
+        document.languageId === "html" ||
+        issue.rule_id.startsWith("vibe-");
       const endLine = Math.min(
         issue.end_line ? issue.end_line - 1 : line,
         maxLine - 1
       );
       let range: vscode.Range;
-      if (isAi || (issue.fix_code && issue.fix_code.includes("\n"))) {
+      if (isAi || isCssLike || (issue.fix_code && issue.fix_code.includes("\n"))) {
         const start = document.lineAt(line).range.start;
         const end = document.lineAt(endLine).range.end;
         range = new vscode.Range(start, end);
