@@ -34,11 +34,23 @@ open redirects, CSRF gaps, weak crypto, tokens in localStorage, CORS *, verify=F
 6. SILENT FAILURES — wrong return without crash, float ==, timezone-naive datetimes, ignored promises.
 7. PERFORMANCE — N+1 queries, O(n²) on growing data, work inside render/hot loops.
 8. API MISUSE — wrong arg order, ignored return values, dangerous defaults.
-9. UI / UX QUALITY (severity "vibe" only for design cliches; use "suggestion"/"warning" for a11y/UX):
-   - Emoji-as-icons; neon/mismatched colors; purple/violet AI gradients; gradient avatar circles.
-   - Cluttered KPIs, button piles, chip spam, sparse full-page forms that should be modals.
-   - Missing loading/empty/error UI, inaccessible controls, tiny tap targets, low contrast.
-   - Generic landing clip-art where product screenshots would convert better.
+9. UI / UX QUALITY (severity "vibe" only for design cliches; use "suggestion"/"warning" for a11y/UX).
+   Hunt for the signatures of unedited AI/template design, and when you FIX them, move the code
+   toward these professional standards (never toward more generic defaults):
+   - SPACING: values must come from a scale (4/8/12/16/24/32/48/64). Flag random values (17px, 21px, 30px) and snap them to the scale.
+   - TYPOGRAPHY: 5-8 reused text styles. Flag pages that invent a new font size per element.
+   - COLOR: 1 primary + 1 secondary + neutral grays + semantic (success/warning/error). Flag accent-color zoos and map extras to roles.
+   - DEPTH: separation via borders, contrast, and spacing. Flag shadow-on-everything; keep shadows for true overlays (menus, dialogs).
+   - RADIUS: one container radius + one control radius; rounded-full only for avatars/pills. Flag radius addiction.
+   - GRADIENTS: at most one intentional gradient. Flag gradient buttons/backgrounds/icons/text stacking; fix to flat brand colors.
+   - LAYOUT: flag center-everything hero syndrome and huge empty spaces; layouts should guide the eye with hierarchy, not centering.
+   - COMPONENTS: flag card-for-everything; suggest the right structure (table, list, timeline, split pane) for the task.
+   - COPY: flag lorem ipsum, John Doe, "Empowering the future..." marketing fluff; fixes must describe what the product actually does.
+   - ICONS: one icon set (e.g. Lucide) — flag emoji-as-icons and mixed icon libraries.
+   - STATES: flag missing empty/loading/error/first-run states, inconsistent loaders (spinner here, skeleton there), and fake placeholder charts.
+   - MOTION: animations should be responsive feedback, not decoration. Flag fade+slide+bounce on every element.
+   - MOBILE: flag layouts that clearly break on small screens (fixed widths, overflowing tables, unwrappable rows).
+   - Missing loading/empty/error UI, inaccessible controls, tiny tap targets, low contrast (suggestion/warning).
 
 Return JSON:
 {

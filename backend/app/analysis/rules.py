@@ -380,6 +380,45 @@ RULES: list[Rule] = [
         learning_insight="Never remove focus styles without adding an equal or better one.",
         suggested_fix="Keep a visible :focus-visible ring (e.g. box-shadow or ring utility).",
     ),
+    Rule(
+        id="vibe-placeholder-copy",
+        severity=Severity.vibe,
+        title="Placeholder copy shipped in the UI",
+        pattern=re.compile(
+            r"""(?i)(lorem\s+ipsum|john\s+doe|jane\s+doe|example\s+company|acme\s+(?:corp|inc)|your\s+company\s+here|empowering\s+the\s+future)"""
+        ),
+        message="Template placeholder text is still in the interface.",
+        impact="Placeholder names and slogans instantly signal an unfinished, AI-generated product.",
+        explanation="Lorem ipsum, John Doe, and vague slogans like 'Empowering the future of innovation' tell users nothing. Write copy that says what the product actually does, in the product's real voice.",
+        learning_insight="If a sentence could appear in any app, it belongs in no app.",
+        suggested_fix="Replace with real copy that describes what this product actually does.",
+    ),
+    Rule(
+        id="vibe-off-scale-spacing",
+        severity=Severity.vibe,
+        title="Off-scale spacing value",
+        pattern=re.compile(
+            r"""\b(?:5|7|9|10|11|13|14|15|17|18|19|21|22|23|25|26|27|29|30|31|33|34|35|37|38|39|41|42|43|45|46|47|49|50|52|54|55|58|60|62)px\b"""
+        ),
+        message="This pixel value is not on a spacing scale.",
+        impact="Random values (17px, 21px, 30px) make layouts feel subtly off and impossible to keep consistent.",
+        explanation="Professional apps pick values from a scale — 4, 8, 12, 16, 24, 32, 48, 64 — and reuse them everywhere. Snap this value to the nearest step of the scale.",
+        learning_insight="If a spacing value isn't on your scale, it's a typo waiting to spread.",
+        suggested_fix="Snap to the nearest scale value (4/8/12/16/24/32/48/64).",
+    ),
+    Rule(
+        id="vibe-gradient-text",
+        severity=Severity.vibe,
+        title="Gradient text effect",
+        pattern=re.compile(
+            r"""(?i)(?:bg-clip-text[^'"\n]*text-transparent|text-transparent[^'"\n]*bg-clip-text|-webkit-background-clip\s*:\s*text)"""
+        ),
+        message="Gradient-filled text is a signature AI-design flourish.",
+        impact="Gradient headlines read as template output, and contrast suffers on parts of the gradient.",
+        explanation="Gradient text is the single most recognizable AI-landing-page effect. A solid brand color with strong weight is more legible and more distinctive.",
+        learning_insight="Typography earns attention with hierarchy and weight, not paint.",
+        suggested_fix="Use a solid brand color for the text.",
+    ),
 ]
 
 
@@ -500,6 +539,105 @@ def run_rules(content: str, language: str) -> list[CodeIssue]:
                 )
             )
             break  # one report per file is enough
+
+    # ---- Design-system heuristics: one report per file when a pattern is
+    # overused everywhere instead of applied intentionally. ----
+    def _overuse_report(
+        matches: list[re.Match],
+        *,
+        rule_id: str,
+        title: str,
+        message: str,
+        impact: str,
+        explanation: str,
+        insight: str,
+        advice: str,
+    ) -> None:
+        first = matches[0]
+        line = content[: first.start()].count("\n") + 1
+        last_newline = content.rfind("\n", 0, first.start())
+        col = first.start() - (last_newline + 1) if last_newline >= 0 else first.start()
+        comment = "#" if language.lower() == "python" else "//"
+        issues.append(
+            CodeIssue(
+                id=str(uuid.uuid4()),
+                severity=Severity.vibe,
+                title=title,
+                message=message,
+                line=line,
+                column=col,
+                end_line=line,
+                end_column=col + len(first.group(0)),
+                impact=impact,
+                explanation=explanation,
+                learning_insight=insight,
+                suggested_fix=advice,
+                fix_code=f"{first.group(0)} {comment} FIXME(codle): {advice}",
+                rule_id=rule_id,
+            )
+        )
+
+    shadow_matches = list(re.finditer(r"(?i)\b(?:shadow(?:-(?:sm|md|lg|xl|2xl))?\b|box-shadow\s*:)", content))
+    if len(shadow_matches) >= 6:
+        _overuse_report(
+            shadow_matches,
+            rule_id="vibe-shadow-everywhere",
+            title="Shadow on every component",
+            message=f"{len(shadow_matches)} drop shadows in one file.",
+            impact="When everything floats, nothing does — depth stops meaning anything and the UI looks like a template.",
+            explanation="AI-generated UIs put a shadow on every card, button, and input. Professional products separate elements with borders, background contrast, and spacing, and save shadows for things that genuinely overlay (menus, dialogs).",
+            insight="Shadows are for elevation, not decoration — if it doesn't float above the page, don't shade it.",
+            advice="Use borders and spacing for separation; keep shadows for overlays only.",
+        )
+
+    radius_matches = list(re.finditer(r"(?i)\brounded-(?:xl|2xl|3xl|full)\b", content))
+    if len(radius_matches) >= 8:
+        _overuse_report(
+            radius_matches,
+            rule_id="vibe-radius-addiction",
+            title="Border-radius on everything",
+            message=f"{len(radius_matches)} large-radius elements in one file.",
+            impact="Uniform heavy rounding on inputs, cards, images, and tables is a strong AI-template signature.",
+            explanation="Pick ONE radius token for containers (e.g. 8px) and one for controls, then apply them consistently. rounded-full belongs on avatars and pills, not on every element.",
+            insight="A design system has a radius scale with 2-3 steps, not rounded-2xl sprinkled everywhere.",
+            advice="Define one container radius and one control radius; reserve rounded-full for avatars/pills.",
+        )
+
+    gradient_matches = list(re.finditer(r"(?i)(?:linear-gradient|radial-gradient|bg-gradient-to-\w+)", content))
+    if len(gradient_matches) >= 4:
+        _overuse_report(
+            gradient_matches,
+            rule_id="vibe-gradient-overuse",
+            title="Gradients everywhere",
+            message=f"{len(gradient_matches)} gradients in one file.",
+            impact="Gradient buttons + backgrounds + icons + text is the defining look of unedited AI design.",
+            explanation="Gradients work when used once, intentionally (a hero glow, a single accent). Flat brand colors everywhere else keep the UI calm and readable.",
+            insight="One intentional gradient is a style; four is a template.",
+            advice="Keep at most one intentional gradient; use flat brand colors elsewhere.",
+        )
+
+    color_families = re.findall(
+        r"(?i)\b(?:bg|text|border|from|to|via)-(purple|violet|fuchsia|pink|rose|teal|cyan|sky|indigo|orange|amber|yellow|lime|emerald|green|blue|red)-\d{2,3}\b",
+        content,
+    )
+    distinct_colors = {c.lower() for c in color_families}
+    if len(distinct_colors) >= 5:
+        color_positions = list(
+            re.finditer(
+                r"(?i)\b(?:bg|text|border|from|to|via)-(?:purple|violet|fuchsia|pink|rose|teal|cyan|sky|indigo|orange|amber|yellow|lime|emerald|green|blue|red)-\d{2,3}\b",
+                content,
+            )
+        )
+        _overuse_report(
+            color_positions,
+            rule_id="vibe-color-zoo",
+            title="Too many accent colors",
+            message=f"{len(distinct_colors)} different accent color families in one file.",
+            impact="A rainbow of accents destroys hierarchy — users can't tell what's primary, what's status, what's decoration.",
+            explanation="Professional palettes are small: 1 primary, 1 secondary, neutral grays, plus semantic colors for success/warning/error. Map each of these accents to one of those roles or drop it.",
+            insight="Every color needs a job: primary, secondary, neutral, or semantic. No freelancers.",
+            advice="Reduce to 1 primary + 1 secondary + grays + semantic status colors.",
+        )
 
     # Heuristic: deeply nested code (spaghetti complexity)
     for line_number, line_text in enumerate(content.split("\n"), start=1):
