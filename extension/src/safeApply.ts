@@ -33,6 +33,20 @@ function languageFor(document: vscode.TextDocument): string {
   return document.languageId === "python" ? "python" : document.languageId;
 }
 
+function syntaxErrorCount(uri: vscode.Uri): number {
+  return vscode.languages
+    .getDiagnostics(uri)
+    .filter(
+      (d) => d.severity === vscode.DiagnosticSeverity.Error && d.source !== "codle"
+    ).length;
+}
+
+/** Give the language service a moment to re-lint, then count fresh errors. */
+async function newErrorsAfterEdit(uri: vscode.Uri, baseline: number): Promise<number> {
+  await new Promise((r) => setTimeout(r, 900));
+  return Math.max(0, syntaxErrorCount(uri) - baseline);
+}
+
 /** Local instant sanity check so obviously broken fixes never touch the file. */
 function bracketsBalanced(text: string): boolean {
   const pairs: Record<string, string> = { ")": "(", "]": "[", "}": "{" };
@@ -136,6 +150,8 @@ export async function safeApplyFix(
     .replace(/\n?```$/, "");
   const snapshot = document.getText();
   const language = languageFor(document);
+  // Errors that existed BEFORE we touched anything (from other linters etc.)
+  const baselineErrors = syntaxErrorCount(document.uri);
 
   // Gate 0: instant local sanity check before we touch the file at all.
   if (fixCode.trim() !== "" && !bracketsBalanced(fixCode)) {
@@ -169,15 +185,29 @@ export async function safeApplyFix(
     return { status: "failed" };
   }
 
-  // Gate 1: whole-file syntax check after the edit. Backend unreachable ->
-  // treat as unknown and keep the edit (rules may be running offline).
+  // Gate 1: backend whole-file syntax check after the edit. Backend
+  // unreachable -> fall through to the editor-diagnostics gate below.
   const verdict = await api.verify(language, document.getText());
-  if (!verdict || verdict.valid) {
+  let broke = verdict ? !verdict.valid : false;
+  let reason = verdict?.error ?? "";
+
+  // Gate 2: VS Code's own language service. Catches everything the backend
+  // check can't (TS type-level syntax, JSX, etc.). Fully automatic — the
+  // user never has to click anything for this to run.
+  if (!broke) {
+    const fresh = await newErrorsAfterEdit(document.uri, baselineErrors);
+    if (fresh > 0) {
+      broke = true;
+      reason = `${fresh} new editor error${fresh === 1 ? "" : "s"} after the fix`;
+    }
+  }
+
+  if (!broke) {
     flashCheckmark(document, range.start.line);
     return { status: "applied" };
   }
 
-  // The fix broke the file: restore the exact pre-edit state.
+  // The fix broke the file: restore the exact pre-edit state automatically.
   const restored = await replaceWholeDocument(document, snapshot);
   if (!restored) {
     // Last resort — let the user undo manually.
@@ -196,7 +226,7 @@ export async function safeApplyFix(
   if (fallbackVerdict && !fallbackVerdict.valid) {
     return {
       status: "rolled-back",
-      reason: verdict.error ?? "the fix would have broken the file",
+      reason: reason || "the fix would have broken the file",
     };
   }
 
@@ -207,9 +237,21 @@ export async function safeApplyFix(
   if (!typed) {
     return {
       status: "rolled-back",
-      reason: verdict.error ?? "the fix would have broken the file",
+      reason: reason || "the fix would have broken the file",
     };
   }
+
+  // Final automatic safety net: if even the fallback upset the language
+  // service, restore the original file — the user never has to clean up.
+  const stillBroken = await newErrorsAfterEdit(document.uri, baselineErrors);
+  if (stillBroken > 0) {
+    await replaceWholeDocument(document, snapshot);
+    return {
+      status: "rolled-back",
+      reason: reason || "the fix would have broken the file",
+    };
+  }
+
   flashCheckmark(document, range.start.line);
   return { status: "self-corrected" };
 }

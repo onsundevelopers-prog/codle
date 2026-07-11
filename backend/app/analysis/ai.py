@@ -48,6 +48,7 @@ Return JSON:
       "title": "short punchy title, max 8 words",
       "message": "one sentence saying what is wrong, in plain English",
       "line": 1,
+      "line_end": 1,
       "column": 0,
       "impact": "concrete user/business harm if this ships",
       "explanation": "explain like talking to a smart friend with 3 months of coding. Tiny concrete example with real values. Define jargon.",
@@ -70,12 +71,13 @@ Hard rules:
 - Empty {"issues": []} only when the snippet is trivially short or genuinely exemplary.
 
 fix_code rules (CRITICAL — broken fixes are worse than no fix):
-- fix_code replaces ONLY the flagged line (or a short contiguous block of 1–5 lines starting at that line).
-- It must be valid, runnable {language} source code — never markdown, never ``` fences, never pseudocode, never "..." placeholders.
-- Preserve the exact leading indentation of the original flagged line.
+- "line" is the FIRST line and "line_end" is the LAST line of the code being replaced. fix_code replaces that whole range, inclusive. For a single-line fix, line_end = line.
+- If the problem spans a statement group (an if/else, a try/except, a small block), set line/line_end to cover the WHOLE group and return the complete corrected group in fix_code — never fix half of an if/else.
+- fix_code must be valid, runnable {language} source code — never markdown, never ``` fences, never pseudocode, never "..." placeholders.
+- fix_code must contain the SAME NUMBER of leading-indent levels as the original block, and the first line of fix_code must use the exact leading indentation of the original first line.
 - Do NOT paste an entire function/file. Do NOT add imports unless the flagged line itself is an import.
 - Prefer the smallest change that fixes the security/architecture issue (e.g. flip a condition, swap innerHTML→textContent, move a secret to process.env / os.environ).
-- If you cannot produce a safe surgical fix, set fix_code to a single valid comment line in that language explaining the fix — still valid syntax.
+- If you cannot produce a safe surgical fix, set fix_code to the ORIGINAL line with a short trailing comment explaining what to do — still valid syntax, still same indentation.
 
 Simplicity rules (CRITICAL — one-and-done fixes, never a rewrite loop):
 - The fix must be code a junior developer reads and understands INSTANTLY. No clever one-liners, no new abstractions, no helper functions, no design patterns.
@@ -97,6 +99,17 @@ def _parse_issues(
         try:
             local_line = max(1, int(item.get("line", 1)))
             abs_line = local_line + line_offset
+
+            # The block the fix replaces: line..line_end of the ORIGINAL file.
+            # (Previously end_line was derived from the fix's own length, which
+            # made multi-line fixes overwrite innocent lines below the issue.)
+            try:
+                local_end = int(item.get("line_end", local_line))
+            except (TypeError, ValueError):
+                local_end = local_line
+            local_end = max(local_line, min(local_end, local_line + 9))
+            abs_end = local_end + line_offset
+
             raw_fix = item.get("fix_code")
             original = line_at(file_content, abs_line) if file_content else ""
 
@@ -109,13 +122,14 @@ def _parse_issues(
                 original_line=original or " ",
                 language=language,
             )
-            # Pre-flight check: simulate the Accept and reject any fix that
-            # would introduce a syntax error into the real file.
+            # Pre-flight check: simulate replacing the whole block and reject
+            # any fix that would introduce a syntax error into the real file.
             if safe_fix and file_content and not verify_fix(
-                file_content, abs_line, safe_fix, language
+                file_content, abs_line, safe_fix, language, line_end_1based=abs_end
             ):
                 safe_fix = None
-            # Still report the issue even if fix was rejected — use a safe comment fallback
+            # Still report the issue even if fix was rejected — use a safe comment
+            # fallback that only touches the FIRST line (never eats the block).
             if safe_fix is None and original:
                 advice = item.get("suggested_fix") or item.get("message") or "review this line"
                 if language.lower() in {"python"}:
@@ -124,10 +138,9 @@ def _parse_issues(
                     fallback = f"{original.rstrip()} /* FIXME(codle): {advice} */"
                 if verify_fix(file_content or original, abs_line, fallback, language):
                     safe_fix = fallback
+                    abs_end = abs_line
 
-            end_line = abs_line
-            if isinstance(safe_fix, str) and "\n" in safe_fix:
-                end_line = abs_line + safe_fix.count("\n")
+            end_line = abs_end
 
             issues.append(
                 CodeIssue(

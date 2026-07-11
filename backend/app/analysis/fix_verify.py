@@ -25,11 +25,12 @@ _PY_NOISE = re.compile(
 )
 
 
-def apply_fix(content: str, line_1based: int, fix: str) -> str:
-    """Replace the flagged line with the (possibly multi-line) fix block."""
+def apply_fix(content: str, line_1based: int, fix: str, line_end_1based: int | None = None) -> str:
+    """Replace lines line..line_end (inclusive) with the fix block."""
     lines = content.split("\n")
     idx = max(0, min(len(lines) - 1, line_1based - 1))
-    return "\n".join(lines[:idx] + fix.split("\n") + lines[idx + 1 :])
+    end_idx = idx if line_end_1based is None else max(idx, min(len(lines) - 1, line_end_1based - 1))
+    return "\n".join(lines[:idx] + fix.split("\n") + lines[end_idx + 1 :])
 
 
 def _python_parses(source: str) -> bool:
@@ -40,10 +41,12 @@ def _python_parses(source: str) -> bool:
         return False
 
 
-def _verify_python(content: str, line_1based: int, fix: str) -> bool:
+def _verify_python(
+    content: str, line_1based: int, fix: str, line_end_1based: int | None = None
+) -> bool:
     # Best signal: patch the real file and parse the whole thing.
     if _python_parses(content):
-        return _python_parses(apply_fix(content, line_1based, fix))
+        return _python_parses(apply_fix(content, line_1based, fix, line_end_1based))
 
     # File is already broken — we can't do a full-file check, so at least make
     # sure the fix block itself is plausible Python (wrapped so `return`,
@@ -75,10 +78,17 @@ def _bracket_profile(code: str, language: str) -> tuple[int, int, int] | None:
     return (net["("], net["["], net["{"])
 
 
-def _verify_generic(content: str, line_1based: int, fix: str, language: str) -> bool:
+def _verify_generic(
+    content: str,
+    line_1based: int,
+    fix: str,
+    language: str,
+    line_end_1based: int | None = None,
+) -> bool:
     lines = content.split("\n")
     idx = max(0, min(len(lines) - 1, line_1based - 1))
-    original = lines[idx]
+    end_idx = idx if line_end_1based is None else max(idx, min(len(lines) - 1, line_end_1based - 1))
+    original = "\n".join(lines[idx : end_idx + 1])
 
     original_profile = _bracket_profile(original, language)
     fix_profile = _bracket_profile(fix, language)
@@ -98,13 +108,19 @@ def _verify_generic(content: str, line_1based: int, fix: str, language: str) -> 
     return True
 
 
-def verify_fix(content: str, line_1based: int, fix: str, language: str) -> bool:
-    """True if replacing the flagged line with `fix` won't introduce a syntax error."""
+def verify_fix(
+    content: str,
+    line_1based: int,
+    fix: str,
+    language: str,
+    line_end_1based: int | None = None,
+) -> bool:
+    """True if replacing lines line..line_end with `fix` won't introduce a syntax error."""
     if not fix.strip():
         return True
     if language.lower() == "python":
-        return _verify_python(content, line_1based, fix)
-    return _verify_generic(content, line_1based, fix, language)
+        return _verify_python(content, line_1based, fix, line_end_1based)
+    return _verify_generic(content, line_1based, fix, language, line_end_1based)
 
 
 def verify_content(content: str, language: str) -> tuple[bool, str | None]:

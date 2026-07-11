@@ -72,9 +72,10 @@ def sanitize_fix_code(
     if first_stripped.startswith(("...", "…")):
         return None
 
-    # Cap to a short surgical block (security/architecture fixes should be small)
-    if fix.count("\n") > 5:
-        fix = "\n".join(fix.split("\n")[:6]).rstrip()
+    # Cap to a short surgical block. Never TRUNCATE a block (that corrupts
+    # if/else groups) — an oversized fix is rejected instead.
+    if fix.count("\n") > 9:
+        return None
 
     indent = _leading_ws(original_line)
     fix = _apply_indent(fix, indent)

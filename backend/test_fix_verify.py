@@ -45,6 +45,22 @@ def test_apply_fix_replaces_line():
     assert "return int(x)" in patched
 
 
+def test_block_fix_replaces_group():
+    code = "def f(x):\n    if x > 0:\n        return 1\n    else:\n        return 2\n"
+    fix = "    if x > 0:\n        return 1\n    else:\n        return 0"
+    assert verify_fix(code, 2, fix, "python", line_end_1based=5)
+    patched = apply_fix(code, 2, fix, 5)
+    assert patched.count("else:") == 1
+    assert "return 2" not in patched
+
+
+def test_block_fix_bad_group_rejected():
+    code = "def f(x):\n    if x > 0:\n        return 1\n    else:\n        return 2\n"
+    # Half a group: replaces the whole if/else with a dangling else
+    fix = "    else:\n        return 0"
+    assert not verify_fix(code, 2, fix, "python", line_end_1based=5)
+
+
 def test_verify_content_valid_python():
     valid, error = verify_content(PY, "python")
     assert valid and error is None
