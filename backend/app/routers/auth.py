@@ -1,7 +1,8 @@
 from fastapi import APIRouter, Depends, Header, HTTPException
 
+from app import store
 from app.auth.service import create_access_token, decode_token, get_or_create_user, get_user, verify_google_token
-from app.models import AuthResponse, GoogleAuthRequest, UserProfile
+from app.models import AuthResponse, GoogleAuthRequest, ProfileUpdate, UserProfile
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -36,3 +37,20 @@ async def google_login(body: GoogleAuthRequest):
 @router.get("/me", response_model=UserProfile)
 async def me(user: UserProfile = Depends(get_current_user)):
     return user
+
+
+@router.patch("/me", response_model=UserProfile)
+async def update_me(
+    body: ProfileUpdate, user: UserProfile = Depends(get_current_user)
+):
+    updated = store.update_user_profile(user.id, name=body.name, picture=body.picture)
+    if not updated:
+        raise HTTPException(status_code=404, detail="User not found")
+    return updated
+
+
+@router.delete("/me", status_code=204)
+async def delete_me(user: UserProfile = Depends(get_current_user)) -> None:
+    if not store.delete_user(user.id):
+        raise HTTPException(status_code=404, detail="User not found")
+    return None

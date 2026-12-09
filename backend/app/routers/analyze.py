@@ -21,14 +21,11 @@ router = APIRouter(prefix="/analyze", tags=["analyze"])
 
 def _resolve_user(authorization: str = Header(default="")) -> UserProfile:
     if not authorization.startswith("Bearer "):
-        if settings.env == "development":
+        if settings.allow_dev_analyze and settings.env == "development":
             return UserProfile(id="dev", email="dev@codle.dev", name="Dev User")
         raise HTTPException(status_code=401, detail="Missing token")
 
     token = authorization[7:]
-    if token == "dev-mock-token" and settings.env == "development":
-        return UserProfile(id="dev", email="dev@codle.dev", name="Dev User")
-
     user_id = decode_token(token)
     if not user_id:
         raise HTTPException(status_code=401, detail="Invalid token")

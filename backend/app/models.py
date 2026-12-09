@@ -73,6 +73,29 @@ class RepairResponse(BaseModel):
     end_line: int | None = None
 
 
+class GitHubScanRequest(BaseModel):
+    owner: str = Field(min_length=1, max_length=100)
+    repo: str = Field(min_length=1, max_length=100)
+    ref: str | None = Field(default=None, max_length=200)
+
+
+class SchemaScanRequest(BaseModel):
+    owner: str = ""
+    repo: str = ""
+    ref: str | None = None
+    sql: str | None = None
+
+
+class SchemaFindRequest(BaseModel):
+    query: str = Field(min_length=2, max_length=200)
+    scan_id: str | None = None
+
+
+class ProfileUpdate(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    picture: str | None = Field(default=None, max_length=500)
+
+
 class GoogleAuthRequest(BaseModel):
     id_token: str
 

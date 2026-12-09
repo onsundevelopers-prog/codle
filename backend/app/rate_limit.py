@@ -57,6 +57,20 @@ def client_ip(request: Request) -> str:
     return "unknown"
 
 
+def check_github_scan_limits(request: Request, user_id: str) -> None:
+    """Cap repository scans separately from ordinary analyze requests."""
+    ip = client_ip(request)
+    for key in (f"github-scan:ip:{ip}", f"github-scan:user:{user_id}"):
+        if not _limiter.would_allow(key, limit=30, window_seconds=3600):
+            raise HTTPException(
+                status_code=429,
+                detail="GitHub scan limit reached. Try again later.",
+                headers={"Retry-After": "60"},
+            )
+    for key in (f"github-scan:ip:{ip}", f"github-scan:user:{user_id}"):
+        _limiter.commit(key, limit=30, window_seconds=3600)
+
+
 def check_analyze_limits(request: Request, user_id: str, *, want_ai: bool) -> bool:
     """Enforce request + AI caps. Returns whether AI is allowed for this call.
 

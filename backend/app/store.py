@@ -1,0 +1,561 @@
+"""Small SQLite persistence layer for the local Codle backend.
+
+The hosted production database is not available in this workspace. SQLite keeps
+users, GitHub connections, scans and findings real and durable for local and
+single-node deployments without adding a service or dependency.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import threading
+import uuid
+from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+from app.config import settings
+from app.models import UserProfile
+
+_lock = threading.Lock()
+_initialized_paths: set[str] = set()
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def db_path() -> Path:
+    raw = os.getenv("CODLE_DB_PATH") or settings.db_path
+    path = Path(raw)
+    if not path.is_absolute():
+        path = Path(__file__).resolve().parent.parent / path
+    return path
+
+
+@contextmanager
+def connection():
+    path = db_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with _lock:
+        if str(path) not in _initialized_paths:
+            _initialize(path)
+            _initialized_paths.add(str(path))
+    conn = sqlite3.connect(path)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def _initialize(path: Path) -> None:
+    schema = """
+    CREATE TABLE IF NOT EXISTS users (
+        id TEXT PRIMARY KEY,
+        email TEXT NOT NULL DEFAULT '',
+        name TEXT NOT NULL DEFAULT '',
+        picture TEXT,
+        plan TEXT NOT NULL DEFAULT 'free',
+        github_login TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS github_connections (
+        user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        github_id INTEGER NOT NULL,
+        login TEXT NOT NULL,
+        token_encrypted TEXT NOT NULL,
+        scopes TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS oauth_states (
+        state TEXT PRIMARY KEY,
+        created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS scans (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        owner TEXT NOT NULL,
+        repo TEXT NOT NULL,
+        ref TEXT,
+        status TEXT NOT NULL,
+        file_count INTEGER NOT NULL DEFAULT 0,
+        finding_count INTEGER NOT NULL DEFAULT 0,
+        error TEXT,
+        started_at TEXT NOT NULL,
+        finished_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS findings (
+        id TEXT PRIMARY KEY,
+        scan_id TEXT NOT NULL REFERENCES scans(id) ON DELETE CASCADE,
+        rule_id TEXT NOT NULL,
+        severity TEXT NOT NULL,
+        title TEXT NOT NULL,
+        message TEXT NOT NULL,
+        file_path TEXT NOT NULL,
+        line INTEGER NOT NULL,
+        column_number INTEGER NOT NULL DEFAULT 0,
+        end_line INTEGER,
+        end_column INTEGER,
+        fingerprint TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_scans_user_started
+        ON scans(user_id, started_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_findings_scan
+        ON findings(scan_id, severity, line);
+    CREATE TABLE IF NOT EXISTS schema_scans (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        owner TEXT NOT NULL,
+        repo TEXT NOT NULL,
+        ref TEXT,
+        source TEXT NOT NULL,
+        status TEXT NOT NULL,
+        table_count INTEGER NOT NULL DEFAULT 0,
+        relationship_count INTEGER NOT NULL DEFAULT 0,
+        warnings TEXT,
+        error TEXT,
+        started_at TEXT NOT NULL,
+        finished_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS schema_tables (
+        id TEXT PRIMARY KEY,
+        scan_id TEXT NOT NULL REFERENCES schema_scans(id) ON DELETE CASCADE,
+        schema_name TEXT NOT NULL,
+        table_name TEXT NOT NULL,
+        primary_key_json TEXT NOT NULL DEFAULT '[]',
+        columns_json TEXT NOT NULL DEFAULT '[]',
+        foreign_keys_json TEXT NOT NULL DEFAULT '[]',
+        indexes_json TEXT NOT NULL DEFAULT '[]'
+    );
+    CREATE TABLE IF NOT EXISTS schema_relationships (
+        id TEXT PRIMARY KEY,
+        scan_id TEXT NOT NULL REFERENCES schema_scans(id) ON DELETE CASCADE,
+        from_schema TEXT NOT NULL DEFAULT 'public',
+        from_table TEXT NOT NULL,
+        from_column TEXT NOT NULL,
+        to_schema TEXT NOT NULL DEFAULT 'public',
+        to_table TEXT NOT NULL,
+        to_column TEXT NOT NULL,
+        constraint_name TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX IF NOT EXISTS idx_schema_scans_user
+        ON schema_scans(user_id, started_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_schema_tables_scan
+        ON schema_tables(scan_id, schema_name, table_name);
+    """
+    with sqlite3.connect(path) as conn:
+        conn.executescript(schema)
+
+
+def initialize() -> None:
+    with connection():
+        pass
+
+
+def upsert_user(
+    user_id: str,
+    *,
+    email: str = "",
+    name: str = "",
+    picture: str | None = None,
+    github_login: str | None = None,
+) -> UserProfile:
+    now = _now()
+    with connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO users (id, email, name, picture, github_login, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                email = excluded.email,
+                name = excluded.name,
+                picture = excluded.picture,
+                github_login = COALESCE(excluded.github_login, users.github_login),
+                updated_at = excluded.updated_at
+            """,
+            (user_id, email, name, picture, github_login, now, now),
+        )
+        row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+    return _user_profile(row)
+
+
+def get_user(user_id: str) -> UserProfile | None:
+    with connection() as conn:
+        row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+    return _user_profile(row) if row else None
+
+
+def update_user_profile(user_id: str, *, name: str, picture: str | None) -> UserProfile | None:
+    with connection() as conn:
+        conn.execute(
+            "UPDATE users SET name = ?, picture = ?, updated_at = ? WHERE id = ?",
+            (name, picture, _now(), user_id),
+        )
+        row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+    return _user_profile(row) if row else None
+
+
+def delete_user(user_id: str) -> bool:
+    with connection() as conn:
+        cursor = conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+        return cursor.rowcount > 0
+
+
+def _user_profile(row: sqlite3.Row) -> UserProfile:
+    return UserProfile(
+        id=row["id"],
+        email=row["email"],
+        name=row["name"],
+        picture=row["picture"],
+        plan=row["plan"],
+    )
+
+
+def delete_github_connection(user_id: str) -> bool:
+    with connection() as conn:
+        cursor = conn.execute("DELETE FROM github_connections WHERE user_id = ?", (user_id,))
+        return cursor.rowcount > 0
+
+
+def save_github_connection(
+    user_id: str,
+    *,
+    github_id: int,
+    login: str,
+    token_encrypted: str,
+    scopes: str,
+) -> None:
+    now = _now()
+    with connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO github_connections
+                (user_id, github_id, login, token_encrypted, scopes, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(user_id) DO UPDATE SET
+                github_id = excluded.github_id,
+                login = excluded.login,
+                token_encrypted = excluded.token_encrypted,
+                scopes = excluded.scopes,
+                updated_at = excluded.updated_at
+            """,
+            (user_id, github_id, login, token_encrypted, scopes, now, now),
+        )
+
+
+def get_github_connection(user_id: str) -> dict[str, Any] | None:
+    with connection() as conn:
+        row = conn.execute(
+            "SELECT * FROM github_connections WHERE user_id = ?", (user_id,)
+        ).fetchone()
+    if not row:
+        return None
+    return {
+        "user_id": row["user_id"],
+        "github_id": row["github_id"],
+        "login": row["login"],
+        "token_encrypted": row["token_encrypted"],
+        "scopes": row["scopes"],
+    }
+
+
+def create_oauth_state(state: str) -> None:
+    with connection() as conn:
+        conn.execute(
+            "INSERT INTO oauth_states (state, created_at) VALUES (?, ?)",
+            (state, _now()),
+        )
+
+
+def consume_oauth_state(state: str) -> bool:
+    cutoff = (datetime.now(UTC) - timedelta(minutes=10)).isoformat()
+    with connection() as conn:
+        row = conn.execute(
+            "SELECT state FROM oauth_states WHERE state = ? AND created_at >= ?",
+            (state, cutoff),
+        ).fetchone()
+        if not row:
+            return False
+        conn.execute("DELETE FROM oauth_states WHERE state = ?", (state,))
+        return True
+
+
+def create_scan(user_id: str, owner: str, repo: str, ref: str | None) -> str:
+    scan_id = uuid.uuid4().hex
+    with connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO scans (id, user_id, owner, repo, ref, status, started_at)
+            VALUES (?, ?, ?, ?, ?, 'running', ?)
+            """,
+            (scan_id, user_id, owner, repo, ref, _now()),
+        )
+    return scan_id
+
+
+def set_scan_ref(scan_id: str, ref: str | None) -> None:
+    with connection() as conn:
+        conn.execute("UPDATE scans SET ref = ? WHERE id = ?", (ref, scan_id))
+
+
+def finish_scan(
+    scan_id: str,
+    *,
+    status: str,
+    file_count: int,
+    finding_count: int,
+    error: str | None = None,
+) -> None:
+    with connection() as conn:
+        conn.execute(
+            """
+            UPDATE scans SET status = ?, file_count = ?, finding_count = ?,
+                error = ?, finished_at = ? WHERE id = ?
+            """,
+            (status, file_count, finding_count, error, _now(), scan_id),
+        )
+
+
+def add_findings(scan_id: str, findings: list[dict[str, Any]]) -> None:
+    now = _now()
+    with connection() as conn:
+        conn.executemany(
+            """
+            INSERT INTO findings
+                (id, scan_id, rule_id, severity, title, message, file_path, line,
+                 column_number, end_line, end_column, fingerprint, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            [
+                (
+                    f["id"],
+                    scan_id,
+                    f["rule_id"],
+                    f["severity"],
+                    f["title"],
+                    f["message"],
+                    f["file_path"],
+                    f["line"],
+                    f.get("column", 0),
+                    f.get("end_line"),
+                    f.get("end_column"),
+                    f["fingerprint"],
+                    now,
+                )
+                for f in findings
+            ],
+        )
+
+
+def get_scan(user_id: str, scan_id: str) -> dict[str, Any] | None:
+    with connection() as conn:
+        scan = conn.execute(
+            "SELECT * FROM scans WHERE id = ? AND user_id = ?", (scan_id, user_id)
+        ).fetchone()
+        if not scan:
+            return None
+        findings = conn.execute(
+            "SELECT * FROM findings WHERE scan_id = ? ORDER BY file_path, line, column_number",
+            (scan_id,),
+        ).fetchall()
+    result = dict(scan)
+    result["findings"] = [
+        {
+            "id": f["id"],
+            "rule_id": f["rule_id"],
+            "severity": f["severity"],
+            "title": f["title"],
+            "message": f["message"],
+            "file_path": f["file_path"],
+            "line": f["line"],
+            "column": f["column_number"],
+            "end_line": f["end_line"],
+            "end_column": f["end_column"],
+            "fingerprint": f["fingerprint"],
+        }
+        for f in findings
+    ]
+    return result
+
+
+def list_scans(user_id: str, limit: int = 20) -> list[dict[str, Any]]:
+    with connection() as conn:
+        rows = conn.execute(
+            "SELECT * FROM scans WHERE user_id = ? ORDER BY started_at DESC LIMIT ?",
+            (user_id, limit),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def save_schema_scan(
+    user_id: str,
+    *,
+    owner: str,
+    repo: str,
+    ref: str | None,
+    source: str,
+    tables: list[dict[str, Any]],
+    relationships: list[dict[str, Any]],
+    warnings: list[str],
+) -> dict[str, Any]:
+    scan_id = uuid.uuid4().hex
+    now = _now()
+    with connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO schema_scans
+                (id, user_id, owner, repo, ref, source, status, table_count,
+                 relationship_count, warnings, started_at, finished_at)
+            VALUES (?, ?, ?, ?, ?, ?, 'complete', ?, ?, ?, ?, ?)
+            """,
+            (
+                scan_id,
+                user_id,
+                owner,
+                repo,
+                ref,
+                source,
+                len(tables),
+                len(relationships),
+                json.dumps(warnings),
+                now,
+                now,
+            ),
+        )
+        for table in tables:
+            conn.execute(
+                """
+                INSERT INTO schema_tables
+                    (id, scan_id, schema_name, table_name, primary_key_json,
+                     columns_json, foreign_keys_json, indexes_json)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    uuid.uuid4().hex,
+                    scan_id,
+                    table["schema"],
+                    table["name"],
+                    json.dumps(table.get("primary_key", [])),
+                    json.dumps(table.get("columns", [])),
+                    json.dumps(table.get("foreign_keys", [])),
+                    json.dumps(table.get("indexes", [])),
+                ),
+            )
+        for rel in relationships:
+            conn.execute(
+                """
+                INSERT INTO schema_relationships
+                    (id, scan_id, from_schema, from_table, from_column,
+                     to_schema, to_table, to_column, constraint_name)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    uuid.uuid4().hex,
+                    scan_id,
+                    rel.get("from_schema", "public"),
+                    rel["from_table"],
+                    rel["from_column"],
+                    rel.get("to_schema", "public"),
+                    rel["to_table"],
+                    rel["to_column"],
+                    rel.get("constraint_name", ""),
+                ),
+            )
+    result = get_schema_scan(user_id, scan_id)
+    assert result is not None
+    return result
+
+
+def get_schema_scan(user_id: str, scan_id: str) -> dict[str, Any] | None:
+    with connection() as conn:
+        scan = conn.execute(
+            "SELECT * FROM schema_scans WHERE id = ? AND user_id = ?",
+            (scan_id, user_id),
+        ).fetchone()
+        if not scan:
+            return None
+        tables = conn.execute(
+            "SELECT * FROM schema_tables WHERE scan_id = ? ORDER BY schema_name, table_name",
+            (scan_id,),
+        ).fetchall()
+        relationships = conn.execute(
+            "SELECT * FROM schema_relationships WHERE scan_id = ? ORDER BY from_table, from_column",
+            (scan_id,),
+        ).fetchall()
+    result = dict(scan)
+    result["warnings"] = json.loads(result.get("warnings") or "[]")
+    result["tables"] = [
+        {
+            "schema": t["schema_name"],
+            "name": t["table_name"],
+            "primary_key": json.loads(t["primary_key_json"]),
+            "columns": json.loads(t["columns_json"]),
+            "foreign_keys": json.loads(t["foreign_keys_json"]),
+            "indexes": json.loads(t["indexes_json"]),
+        }
+        for t in tables
+    ]
+    result["relationships"] = [
+        {
+            "from_schema": r["from_schema"],
+            "from_table": r["from_table"],
+            "from_column": r["from_column"],
+            "to_schema": r["to_schema"],
+            "to_table": r["to_table"],
+            "to_column": r["to_column"],
+            "constraint_name": r["constraint_name"],
+        }
+        for r in relationships
+    ]
+    return result
+
+
+def list_schema_scans(user_id: str, limit: int = 20) -> list[dict[str, Any]]:
+    with connection() as conn:
+        rows = conn.execute(
+            "SELECT * FROM schema_scans WHERE user_id = ? ORDER BY started_at DESC LIMIT ?",
+            (user_id, limit),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def latest_schema_scan_id(user_id: str) -> str | None:
+    with connection() as conn:
+        row = conn.execute(
+            "SELECT id FROM schema_scans WHERE user_id = ? ORDER BY started_at DESC LIMIT 1",
+            (user_id,),
+        ).fetchone()
+    return row["id"] if row else None
+
+
+def diagnostic_snapshot() -> dict[str, Any]:
+    """Non-secret database summary for health/debug endpoints."""
+    with connection() as conn:
+        tables = [
+            r["name"]
+            for r in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"
+            ).fetchall()
+        ]
+        counts = {
+            table: conn.execute(f'SELECT COUNT(*) AS n FROM "{table}"').fetchone()["n"]
+            for table in tables
+            if not table.startswith("sqlite_")
+        }
+    return {"path": str(db_path()), "tables": counts}
+
+
+def safe_json(value: Any) -> str:
+    return json.dumps(value, separators=(",", ":"), default=str)

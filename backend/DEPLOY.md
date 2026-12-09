@@ -37,10 +37,13 @@ In Railway → service → **Variables**, add:
 | `CODLE_OPENAI_MODEL` | no | `gpt-4o-mini` |
 | `CODLE_RATE_LIMIT_REQUESTS_PER_HOUR` | no | `600` |
 | `CODLE_RATE_LIMIT_AI_PER_HOUR` | no | `40` |
-| `CODLE_GOOGLE_CLIENT_ID` | no | Phase 2+ |
-| `CODLE_GOOGLE_CLIENT_SECRET` | no | Phase 2+ |
-| `CODLE_GITHUB_CLIENT_ID` | no | Phase 2+ |
-| `CODLE_GITHUB_CLIENT_SECRET` | no | Phase 2+ |
+| `CODLE_GOOGLE_CLIENT_ID` | no | optional |
+| `CODLE_GOOGLE_CLIENT_SECRET` | no | optional |
+| `CODLE_GITHUB_CLIENT_ID` | for GitHub login | GitHub OAuth app client ID |
+| `CODLE_GITHUB_CLIENT_SECRET` | for GitHub login | GitHub OAuth app client secret |
+| `CODLE_GITHUB_REDIRECT_URI` | for GitHub login | `https://YOUR-API/api/v1/github/callback` |
+| `CODLE_GITHUB_SCOPES` | no | default `read:user user:email repo` |
+| `CODLE_DB_PATH` | no | default `data/codle.db`; needs a persistent volume |
 
 Generate a secret:
 
@@ -85,3 +88,6 @@ Update `CODLE_CORS_ORIGINS` to include your Vercel URL (comma-separated, no spac
 - Do **not** bake `.env` into the Docker image; Railway injects Variables at runtime.
 - Rate limits are in-memory (per instance). For multi-replica deploys later, swap to Redis.
 - AI is capped separately from total analyze requests so rules underlines still work when the AI budget is exhausted.
+- SQLite is a single-node development store. A Railway container without a volume loses users, scans and findings on redeploy. Hosted production still needs the reviewed Supabase/Postgres schema and RLS.
+- The GitHub OAuth app must allow the exact callback URI. The current `repo` scope is broad; replace it with a GitHub App before hosting private repositories.
+- Open `/api/v1/github/start` to begin GitHub authorization. The callback returns a Codle session; it is not yet connected to a web or editor account picker.

@@ -6,14 +6,12 @@ from typing import Any
 import httpx
 from jose import JWTError, jwt
 
+from app import store
 from app.config import settings
 from app.models import UserProfile
 
 ALGORITHM = "HS256"
 TOKEN_EXPIRE_DAYS = 30
-
-# In-memory user store for MVP (replace with PostgreSQL)
-_users: dict[str, UserProfile] = {}
 
 
 def create_access_token(user_id: str) -> str:
@@ -47,16 +45,13 @@ async def verify_google_token(id_token: str) -> dict[str, Any] | None:
 
 
 def get_or_create_user(google_data: dict[str, Any]) -> UserProfile:
-    user_id = google_data["sub"]
-    if user_id not in _users:
-        _users[user_id] = UserProfile(
-            id=user_id,
-            email=google_data.get("email", ""),
-            name=google_data.get("name", ""),
-            picture=google_data.get("picture"),
-        )
-    return _users[user_id]
+    return store.upsert_user(
+        f"google:{google_data['sub']}",
+        email=google_data.get("email", ""),
+        name=google_data.get("name", ""),
+        picture=google_data.get("picture"),
+    )
 
 
 def get_user(user_id: str) -> UserProfile | None:
-    return _users.get(user_id)
+    return store.get_user(user_id)

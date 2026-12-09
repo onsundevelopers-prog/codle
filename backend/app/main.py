@@ -1,8 +1,9 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app import store
 from app.config import settings
-from app.routers import analyze, auth
+from app.routers import analyze, auth, github, schema
 
 app = FastAPI(
     title="Codle API",
@@ -32,8 +33,12 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+store.initialize()
+
 app.include_router(auth.router, prefix="/api/v1")
 app.include_router(analyze.router, prefix="/api/v1")
+app.include_router(github.router, prefix="/api/v1")
+app.include_router(schema.router, prefix="/api/v1")
 
 
 @app.get("/health")
