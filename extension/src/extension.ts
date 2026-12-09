@@ -3,6 +3,7 @@ import { AuthManager } from "./auth";
 import { CodleApi } from "./api";
 import { DiagnosticsManager, severityIcon } from "./diagnostics";
 import { safeApplyFix } from "./safeApply";
+import { registerCodeActions } from "./codeActions";
 
 let debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
 // Lines edited since the last analysis — these get the loading shimmer
@@ -12,6 +13,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const auth = new AuthManager(context.secrets);
   const api = new CodleApi(() => auth.getToken());
   const diagnostics = new DiagnosticsManager(api);
+  registerCodeActions(context, diagnostics);
 
   // Status bar (bottom-left): always shows how many Codle issues are open.
   // Click jumps to the next issue popup.
@@ -99,6 +101,7 @@ export function activate(context: vscode.ExtensionContext): void {
       return count;
     } catch (err) {
       diagnostics.clearLoading(document.uri);
+      diagnostics.clearDiagnostics(document.uri);
       analyzing--;
       setStatusIdle();
       if (!backendWarned) {
@@ -111,6 +114,72 @@ export function activate(context: vscode.ExtensionContext): void {
       }
       return 0;
     }
+  }
+
+  async function scanWorkspace(): Promise<void> {
+    if (!vscode.workspace.workspaceFolders?.length) {
+      vscode.window.showWarningMessage("Codle: open a workspace folder before scanning.");
+      return;
+    }
+
+    const limit = Math.max(
+      1,
+      vscode.workspace.getConfiguration("codle").get<number>("scanWorkspaceLimit", 100)
+    );
+    const uris = await vscode.workspace.findFiles(
+      "**/*.{py,js,jsx,ts,tsx,css,scss,less,html}",
+      "**/{node_modules,.git,dist,out,build,coverage}/**"
+    );
+    if (uris.length === 0) {
+      vscode.window.showInformationMessage("Codle: no supported source files found.");
+      return;
+    }
+
+    const selected = uris.slice(0, limit);
+    let scanned = 0;
+    let issues = 0;
+    let failed = 0;
+    let cancelled = false;
+
+    await vscode.window.withProgress(
+      {
+        location: vscode.ProgressLocation.Notification,
+        title: "Codle: scanning workspace",
+        cancellable: true,
+      },
+      async (progress, token) => {
+        for (let index = 0; index < selected.length; index++) {
+          if (token.isCancellationRequested) {
+            cancelled = true;
+            break;
+          }
+          progress.report({
+            message: `${index + 1}/${selected.length}`,
+            increment: 100 / selected.length,
+          });
+          try {
+            const document = await vscode.workspace.openTextDocument(selected[index]);
+            issues += await diagnostics.analyzeDocument(document);
+            scanned++;
+          } catch {
+            failed++;
+          }
+        }
+      }
+    );
+
+    const skipped = Math.max(0, uris.length - selected.length);
+    const parts = [`${scanned} file${scanned === 1 ? "" : "s"} scanned`, `${issues} issue${issues === 1 ? "" : "s"}`];
+    if (skipped > 0) {
+      parts.push(`${skipped} skipped by the ${limit}-file limit`);
+    }
+    if (failed > 0) {
+      parts.push(`${failed} failed`);
+    }
+    if (cancelled) {
+      parts.push("cancelled");
+    }
+    vscode.window.showInformationMessage(`Codle: ${parts.join(", ")}.`);
   }
 
   async function refreshStatusBar(): Promise<void> {
@@ -130,21 +199,6 @@ export function activate(context: vscode.ExtensionContext): void {
       runAnalysis(editor.document);
     }
   }
-
-  // Auto-login prompt on first launch
-  auth.isAuthenticated().then(async (ok) => {
-    if (!ok) {
-      const choice = await vscode.window.showInformationMessage(
-        "Welcome to Codle! Sign in to start analyzing your code.",
-        "Continue with Google",
-        "Later"
-      );
-      if (choice === "Continue with Google") {
-        await auth.login();
-        refreshStatusBar();
-      }
-    }
-  });
 
   // Debounced real-time analysis
   function scheduleAnalysis(document: vscode.TextDocument): void {
@@ -287,6 +341,8 @@ export function activate(context: vscode.ExtensionContext): void {
       refreshStatusBar();
       vscode.window.showInformationMessage("Codle: Signed out.");
     }),
+
+    vscode.commands.registerCommand("codle.scanWorkspace", scanWorkspace),
 
     vscode.commands.registerCommand("codle.analyzeFile", async () => {
       const editor = vscode.window.activeTextEditor;

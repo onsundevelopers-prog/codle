@@ -65,11 +65,13 @@ export class DiagnosticsManager {
   private readonly issueStore = new Map<string, StoredIssue>();
   private readonly issueRanges = new Map<string, vscode.Range>();
   private readonly dismissed = new Set<string>();
+  private readonly diagnosticsCollection: vscode.DiagnosticCollection;
   // Lines where the user accepted a fix — final. AI must not re-flag them,
   // otherwise Codle keeps rewriting its own output in a loop.
   private readonly settledLines = new Map<string, Set<number>>();
 
   constructor(private readonly api: CodleApi) {
+    this.diagnosticsCollection = vscode.languages.createDiagnosticCollection("codle");
     this.staticTypes = {} as Record<Exclude<Severity, "vibe">, vscode.TextEditorDecorationType>;
     for (const severity of STATIC_SEVERITIES) {
       this.staticTypes[severity] = vscode.window.createTextEditorDecorationType({
@@ -93,6 +95,7 @@ export class DiagnosticsManager {
   }
 
   dispose(): void {
+    this.diagnosticsCollection.dispose();
     this.stopRainbow();
     this.stopShimmer();
     for (const severity of STATIC_SEVERITIES) {
@@ -293,7 +296,9 @@ export class DiagnosticsManager {
     this.dismissed.add(this.dismissKey(issue));
     this.issueStore.delete(id);
     this.issueRanges.delete(id);
-    this.refreshDecorations(vscode.Uri.parse(issue.documentUri));
+    const uri = vscode.Uri.parse(issue.documentUri);
+    this.refreshDecorations(uri);
+    this.publishDiagnostics(uri);
   }
 
   async analyzeDocument(
@@ -382,7 +387,32 @@ export class DiagnosticsManager {
     }
 
     this.refreshDecorations(document.uri);
+    this.publishDiagnostics(document.uri);
     return this.getIssuesForDocument(document.uri).length;
+  }
+
+  /** Remove Codle entries from the Problems panel for one document. */
+  clearDiagnostics(uri: vscode.Uri): void {
+    this.diagnosticsCollection.delete(uri);
+  }
+
+  private publishDiagnostics(uri: vscode.Uri): void {
+    const diagnostics: vscode.Diagnostic[] = [];
+    for (const issue of this.getIssuesForDocument(uri)) {
+      const range = this.issueRanges.get(issue.id);
+      if (!range) {
+        continue;
+      }
+      const diagnostic = new vscode.Diagnostic(
+        range,
+        issue.message,
+        diagnosticSeverity(issue.severity)
+      );
+      diagnostic.source = "codle";
+      diagnostic.code = issue.rule_id;
+      diagnostics.push(diagnostic);
+    }
+    this.diagnosticsCollection.set(uri, diagnostics);
   }
 
   refreshDecorations(uri: vscode.Uri): void {
@@ -441,7 +471,24 @@ export class DiagnosticsManager {
       }
     }
     this.settledLines.delete(uri.toString());
+    this.clearDiagnostics(uri);
     this.refreshDecorations(uri);
+  }
+}
+
+function diagnosticSeverity(severity: Severity): vscode.DiagnosticSeverity {
+  switch (severity) {
+    case "critical":
+      return vscode.DiagnosticSeverity.Error;
+    case "warning":
+      return vscode.DiagnosticSeverity.Warning;
+    case "suggestion":
+    case "opportunity":
+      return vscode.DiagnosticSeverity.Information;
+    case "vibe":
+      return vscode.DiagnosticSeverity.Hint;
+    default:
+      return vscode.DiagnosticSeverity.Information;
   }
 }
 

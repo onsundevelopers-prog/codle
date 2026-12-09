@@ -1,172 +1,83 @@
-import { BrandMark, GitHubGlyph } from "@/components/Brand";
+import { BrandMark } from "@/components/Brand";
 import { CallToAction } from "@/components/ui/call-to-action";
-import { cn } from "@/lib/utils";
 import { ArrowRight } from "lucide-react";
 
-const GITHUB_CONTINUE =
-  "https://github.com/login/oauth/authorize?client_id=PLACEHOLDER";
+const capabilities = [
+  {
+    title: "Local project scans",
+    body: "Choose a folder in the desktop build. Codle reads supported source files and sends them to the backend you configure for deterministic rule analysis.",
+  },
+  {
+    title: "Precise repair previews",
+    body: "See the exact line-level diff before anything changes. A patch is applied only after syntax verification, with a backup kept for recovery.",
+  },
+  {
+    title: "Safe refusal",
+    body: "Fragment fixes, missing imports and note-only suggestions are refused rather than written. Codle never reports a repair as successful before verification.",
+  },
+  {
+    title: "VS Code extension inspection",
+    body: "Reads manifests from the standard VS Code, Insiders, Server, Cursor, Windsurf and VSCodium extension folders. It does not uninstall or change extensions.",
+  },
+  {
+    title: "Grok with your key",
+    body: "AI explanations are optional and use your own xAI key. Deterministic analysis works without AI, and there is no shared Codle AI key.",
+  },
+  {
+    title: "Real CLI package",
+    body: "The codle-cli source package builds and installs from a local tarball. It is not published to npm in this build.",
+  },
+];
 
-function ProductMock() {
-  return (
-    <div className="relative mx-auto w-full max-w-6xl px-4 pb-16 pt-6 sm:px-6" aria-hidden>
-      <div className="pointer-events-none absolute inset-x-8 bottom-10 top-16 rounded-sm bg-[#1d4ed8]/75 blur-[1px] sm:inset-x-16" />
-      <div className="relative overflow-hidden rounded-xl border border-white/[0.12] bg-[#0a0a0c] shadow-2xl shadow-black/50">
-        <div className="flex items-center gap-2 border-b border-white/[0.06] bg-[#141416] px-3 py-2.5">
-          <span className="size-2.5 rounded-full bg-[#ff5f57]" />
-          <span className="size-2.5 rounded-full bg-[#febc2e]" />
-          <span className="size-2.5 rounded-full bg-[#28c840]" />
-          <div className="ml-3 hidden gap-1 sm:flex">
-            <span className="rounded bg-white/[0.06] px-2 py-0.5 text-[11px] text-neutral-300">
-              auth.js
-            </span>
-            <span className="px-2 py-0.5 text-[11px] text-neutral-600">Dashboard.tsx</span>
-          </div>
-          <span className="ml-auto text-[10px] uppercase tracking-wider text-neutral-600">
-            Codle
-          </span>
-        </div>
+const statusRows = [
+  {
+    area: "Shared analysis and repair core",
+    state: "Built and tested",
+    tone: "works",
+    detail: "Regression test: five unsafe sample patches refused; one safe patch applied and verified.",
+  },
+  {
+    area: "CLI",
+    state: "Source package",
+    tone: "partial",
+    detail: "Builds to a single bundle and installs cleanly from npm pack. Not published to npm.",
+  },
+  {
+    area: "Desktop application",
+    state: "Development build",
+    tone: "partial",
+    detail: "Electron main process, preload and React renderer build. No signed installer is available yet.",
+  },
+  {
+    area: "GitHub OAuth and repository inspection",
+    state: "Partial",
+    tone: "partial",
+    detail: "OAuth start, callback redirect, encrypted connections, repository listing and real public scans exist. The dashboard has a repository picker. A full user callback and private repositories are not verified.",
+  },
+  {
+    area: "Accounts and database",
+    state: "Local partial",
+    tone: "partial",
+    detail: "SQLite stores real users, scans, findings and SQL schemas with owner isolation. Sign-in and dashboard routes exist. No correct hosted Supabase project is available.",
+  },
+  {
+    area: "VS Code extension",
+    state: "Compiled",
+    tone: "partial",
+    detail: "Problems-panel diagnostics, Quick Fix actions, hover repairs and workspace scan compile. No VS Code extension-host run was possible here.",
+  },
+];
 
-        <div className="grid min-h-[340px] grid-cols-1 lg:grid-cols-[200px_minmax(0,1.2fr)_200px]">
-          <aside className="hidden border-r border-white/[0.05] bg-[#0c0c0e] p-3 text-xs lg:block">
-            <p className="mb-2 text-[10px] uppercase tracking-wider text-neutral-600">
-              In progress
-            </p>
-            <div className="mb-1 flex gap-2 rounded-md bg-white/[0.04] p-2 text-neutral-300">
-              <span className="mt-0.5 size-3 shrink-0 animate-spin-slow rounded-full border border-neutral-600 border-t-sky-300" />
-              <div>
-                <p className="font-medium text-neutral-200">Scan auth.js</p>
-                <p className="text-[11px] text-neutral-500">3 findings</p>
-              </div>
-            </div>
-            <p className="mb-2 mt-4 text-[10px] uppercase tracking-wider text-neutral-600">
-              Ready for review
-            </p>
-            <div className="flex gap-2 p-2 text-neutral-500">
-              <span className="mt-0.5 size-3 shrink-0 rounded-full border border-[#52c41a]" />
-              <div>
-                <p className="font-medium text-neutral-300">SQL injection pass</p>
-                <p className="text-[11px]">
-                  <span className="text-emerald-400">+12</span>{" "}
-                  <span className="text-red-400">−4</span>
-                </p>
-              </div>
-            </div>
-          </aside>
-
-          <div className="min-w-0 border-r border-white/[0.05] text-left">
-            <div className="flex justify-between border-b border-white/[0.04] bg-[#101012] px-3 py-1.5 text-[11px] text-neutral-500">
-              <span>auth.js</span>
-              <span>JavaScript</span>
-            </div>
-            <div className="space-y-0 overflow-hidden px-3 py-3 font-mono text-[11px] leading-relaxed text-neutral-300 sm:text-xs">
-              <div>
-                <span className="mr-3 inline-block w-4 text-right text-neutral-600">4</span>
-                <span className="text-violet-300">function</span>{" "}
-                <span className="text-cyan-300">checkAuth</span>(user) {"{"}
-              </div>
-              <div>
-                <span className="mr-3 inline-block w-4 text-right text-neutral-600">5</span>
-                {"  "}
-                <span className="border-b-2 border-[#ff4d4f]">
-                  <span className="text-violet-300">if</span> (!user.isAuthenticated) {"{"}
-                </span>
-              </div>
-
-              <div className="my-2 ml-6 max-w-sm rounded-md border border-white/[0.08] border-l-2 border-l-[#ff4d4f] bg-[#18181b] p-3 font-sans">
-                <div className="mb-1.5 flex items-center gap-2 text-xs font-medium text-white">
-                  <span className="rounded border border-red-500/30 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-[#ff4d4f]">
-                    Critical
-                  </span>
-                  Inverted authentication
-                </div>
-                <p className="mb-2 text-[11px] leading-relaxed text-neutral-400">
-                  Unauthenticated users get access. Flip the condition so only signed-in users
-                  pass.
-                </p>
-                <div className="mb-2 overflow-hidden rounded font-mono text-[10px]">
-                  <div className="bg-red-500/10 px-2 py-0.5 text-red-300">
-                    − if (!user.isAuthenticated)
-                  </div>
-                  <div className="bg-emerald-500/10 px-2 py-0.5 text-emerald-300">
-                    + if (user.isAuthenticated)
-                  </div>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  <span className="rounded-md bg-white px-2.5 py-1 text-[11px] font-medium text-black">
-                    Accept
-                  </span>
-                  <span className="rounded-md border border-white/[0.12] px-2.5 py-1 text-[11px] text-neutral-300">
-                    Decline
-                  </span>
-                </div>
-              </div>
-
-              <div>
-                <span className="mr-3 inline-block w-4 text-right text-neutral-600">11</span>
-                <span className="border-b-2 border-[#fa8c16]">localStorage.setItem(</span>
-                <span className="text-emerald-300">&quot;token&quot;</span>, apiKey);
-              </div>
-              <div>
-                <span className="mr-3 inline-block w-4 text-right text-neutral-600">12</span>
-                hero.style.background ={" "}
-                <span className="ul-vibe text-emerald-300">
-                  &quot;linear-gradient(#8b5cf6…)&quot;
-                </span>
-                ;
-              </div>
-            </div>
-          </div>
-
-          <aside className="hidden bg-[#0b0b0d] p-3 text-xs lg:block">
-            <div className="mb-3 flex items-center justify-between text-[10px] uppercase tracking-wider text-neutral-500">
-              <span>Findings</span>
-              <span className="rounded border border-white/[0.1] px-1.5 py-0.5 text-[10px] normal-case tracking-normal text-neutral-300">
-                New scan
-              </span>
-            </div>
-            {[
-              { title: "Auth gate", meta: "Inverted · critical", active: true },
-              { title: "Client secret", meta: "localStorage · +2 −1", active: false },
-              { title: "Vibe gradient", meta: "Purple hero · 4m ago", active: false },
-            ].map((item) => (
-              <div
-                key={item.title}
-                className={cn(
-                  "mb-1 rounded-md p-2",
-                  item.active ? "bg-white/[0.04]" : "text-neutral-500"
-                )}
-              >
-                <p className="font-medium text-neutral-200">{item.title}</p>
-                <p className="text-[11px] text-neutral-500">{item.meta}</p>
-              </div>
-            ))}
-          </aside>
-        </div>
-      </div>
-
-      <div className="absolute bottom-4 right-6 z-10 hidden w-64 overflow-hidden rounded-lg border border-white/[0.12] bg-[#0e0e10] shadow-xl sm:block">
-        <div className="flex justify-between border-b border-white/[0.06] bg-[#161618] px-3 py-1.5 text-[11px] text-neutral-400">
-          <span>Codle CLI</span>
-          <span className="text-neutral-600">scan</span>
-        </div>
-        <pre className="m-0 px-3 py-2 font-mono text-[10px] leading-relaxed text-neutral-400">
-          {`auth.js
-  ✖ L5  critical  inverted auth
-  ✖ L11 warning   token storage
-`}
-          <span className="text-emerald-400">+3 fixes ready</span>
-        </pre>
-      </div>
-    </div>
-  );
+function toneClass(tone: string): string {
+  if (tone === "works") return "border-emerald-500/30 bg-emerald-500/[0.06] text-emerald-300";
+  if (tone === "partial") return "border-amber-500/30 bg-amber-500/[0.06] text-amber-300";
+  return "border-red-500/30 bg-red-500/[0.06] text-red-300";
 }
 
 export function LandingPage() {
   return (
     <div className="relative min-h-screen overflow-x-hidden bg-black text-neutral-100">
       <div className="pointer-events-none fixed inset-0 binary-field" aria-hidden />
-      <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_70%_45%_at_50%_0%,rgba(29,78,216,0.12),transparent_60%)]" aria-hidden />
-
       <div className="relative z-10">
         <header className="sticky top-0 z-20 border-b border-white/[0.04] bg-black/70 backdrop-blur-md">
           <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-6">
@@ -177,130 +88,140 @@ export function LandingPage() {
               <a href="#product" className="transition-colors hover:text-white">
                 Product
               </a>
-              <a href="#how" className="transition-colors hover:text-white">
-                How it works
+              <a href="#status" className="transition-colors hover:text-white">
+                Build status
               </a>
-              <a href="#pricing" className="transition-colors hover:text-white">
-                Pricing
+              <a href="#limits" className="transition-colors hover:text-white">
+                Limits
               </a>
             </nav>
-            <div className="flex items-center gap-3">
-              <a
-                href={GITHUB_CONTINUE}
-                className="hidden text-sm text-neutral-400 transition-colors hover:text-white sm:inline"
-              >
-                Sign in
-              </a>
-              <a
-                href={GITHUB_CONTINUE}
-                className="inline-flex h-9 items-center gap-2 rounded-md bg-white px-3.5 text-sm font-medium text-black transition-colors hover:bg-neutral-200"
-              >
-                <GitHubGlyph />
-                Continue with GitHub
-              </a>
-            </div>
+            <span className="rounded-full border border-white/[0.12] px-3 py-1 text-xs text-neutral-400">
+              Development build
+            </span>
           </div>
         </header>
 
-        <section className="mx-auto max-w-4xl px-6 pb-4 pt-20 text-center sm:pt-28">
-          <p className="mb-5 text-sm font-medium tracking-wide text-neutral-500">Codle</p>
+        <section className="mx-auto max-w-4xl px-6 pb-8 pt-20 text-center sm:pt-28">
+          <p className="mb-5 text-sm font-medium tracking-wide text-neutral-500">
+            Local-first code review
+          </p>
           <h1 className="text-balance text-4xl font-medium tracking-tighter text-white sm:text-5xl md:text-6xl md:leading-[1.05]">
-            The Grammarly for
-            <br className="hidden sm:block" /> software engineering.
+            Review the code
+            <br className="hidden sm:block" /> AI wrote.
           </h1>
           <p className="mx-auto mt-6 max-w-xl text-balance text-base leading-relaxed text-neutral-400 sm:text-lg">
-            Catch vibe-coded bugs before they ship — security, logic, and UI quality in plain
-            English.
+            Codle scans a project you choose, shows evidence-backed findings and prepares precise
+            repairs for your review. Nothing is changed without your confirmation.
           </p>
-
           <div className="mx-auto mt-10 flex max-w-md flex-col gap-3 sm:flex-row sm:justify-center">
             <a
-              href={GITHUB_CONTINUE}
+              href="/login"
               className="inline-flex h-11 items-center justify-center gap-2 rounded-md bg-white px-6 text-sm font-medium text-black transition-all hover:bg-neutral-200 active:scale-[0.98]"
             >
-              <GitHubGlyph />
-              Continue with GitHub
+              Sign in with GitHub
               <ArrowRight className="size-4" />
             </a>
             <a
-              href="/scan"
+              href="#status"
               className="inline-flex h-11 items-center justify-center rounded-md border border-white/[0.12] px-6 text-sm font-medium text-white transition-all hover:bg-white/[0.05] active:scale-[0.98]"
             >
-              Try a free scan
+              See what works
             </a>
           </div>
           <p className="mt-4 text-xs text-neutral-600">
-            GitHub App &amp; VS Code extension coming soon · Sign in for early access
+            Sign-in and the dashboard exist. Payment and installer download are not active.
           </p>
         </section>
 
-        <ProductMock />
+        <section id="product" className="mx-auto max-w-5xl px-6 pb-20 pt-8">
+          <div className="overflow-hidden rounded-xl border border-white/[0.12] bg-[#0a0a0c] shadow-2xl shadow-black/50">
+            <div className="flex items-center justify-between border-b border-white/[0.06] bg-[#141416] px-4 py-2.5">
+              <span className="text-xs font-medium text-neutral-300">Codle desktop</span>
+              <span className="text-[11px] text-neutral-500">UI preview · sample findings</span>
+            </div>
+            <img
+              src="/codle-desktop.png"
+              alt="Codle desktop findings view with sample data"
+              className="block h-auto w-full"
+            />
+          </div>
+          <p className="mt-3 text-xs leading-relaxed text-neutral-500">
+            This is a real screenshot of the desktop development renderer, populated with a sample
+            project. It is not a live account or a hosted scan.
+          </p>
+        </section>
 
-        <section id="product" className="mx-auto max-w-5xl px-6 py-24">
+        <section className="mx-auto max-w-5xl px-6 py-20">
           <p className="mb-3 text-xs font-medium uppercase tracking-wider text-neutral-500">
-            The problem
+            What is real
           </p>
-          <h2 className="max-w-xl text-balance text-3xl font-medium tracking-tight text-white sm:text-4xl">
-            AI wrote it. Nobody reviewed it.
+          <h2 className="max-w-2xl text-balance text-3xl font-medium tracking-tight text-white sm:text-4xl">
+            A small product with clear edges.
           </h2>
-          <p className="mt-4 max-w-lg text-neutral-400">
-            Fast tools ship fast mistakes. Codle underlines the ones that hurt.
+          <p className="mt-4 max-w-2xl text-neutral-400">
+            Codle is in development. These are the capabilities that exist in the repository now,
+            stated without a marketing filter.
           </p>
-          <div className="mt-12 grid gap-10 sm:grid-cols-3">
-            {[
-              {
-                tag: "Critical",
-                tagClass: "text-[#ff4d4f]",
-                title: "Auth flipped backwards",
-                body: "Generated checks sometimes let unauthenticated users in.",
-              },
-              {
-                tag: "Warning",
-                tagClass: "text-[#fa8c16]",
-                title: "Secrets in localStorage",
-                body: "Tokens in the browser are readable by any script on the page.",
-              },
-              {
-                tag: "Vibe",
-                tagClass: "text-neutral-300",
-                title: "Purple gradient UI",
-                body: "The look of unedited AI design. Rainbow underline means vibe-coded.",
-              },
-            ].map((item) => (
-              <article key={item.title}>
-                <p className={cn("mb-2 text-xs font-medium uppercase tracking-wide", item.tagClass)}>
-                  {item.tag}
-                </p>
-                <h3 className="mb-2 text-base font-medium text-white">{item.title}</h3>
-                <p className="text-sm leading-relaxed text-neutral-400">{item.body}</p>
+          <div className="mt-12 grid gap-8 sm:grid-cols-2 lg:grid-cols-3">
+            {capabilities.map((capability) => (
+              <article key={capability.title} className="border-t border-white/[0.08] pt-5">
+                <h3 className="mb-2 text-base font-medium text-white">{capability.title}</h3>
+                <p className="text-sm leading-relaxed text-neutral-400">{capability.body}</p>
               </article>
             ))}
           </div>
         </section>
 
-        <section id="how" className="mx-auto max-w-5xl px-6 py-24">
+        <section id="status" className="mx-auto max-w-5xl px-6 py-20">
+          <p className="mb-3 text-xs font-medium uppercase tracking-wider text-neutral-500">
+            Build status
+          </p>
+          <h2 className="max-w-2xl text-balance text-3xl font-medium tracking-tight text-white sm:text-4xl">
+            What works, what is partial, what is blocked.
+          </h2>
+          <div className="mt-10 overflow-hidden rounded-xl border border-white/[0.1]">
+            {statusRows.map((row) => (
+              <div
+                key={row.area}
+                className="grid gap-3 border-b border-white/[0.07] bg-[#050505] p-5 last:border-b-0 sm:grid-cols-[1fr_auto]"
+              >
+                <div>
+                  <h3 className="text-sm font-medium text-white">{row.area}</h3>
+                  <p className="mt-1 text-sm leading-relaxed text-neutral-400">{row.detail}</p>
+                </div>
+                <span
+                  className={`h-fit rounded-full border px-2.5 py-1 text-[11px] font-medium ${toneClass(row.tone)}`}
+                >
+                  {row.state}
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="mx-auto max-w-5xl px-6 py-20">
           <p className="mb-3 text-xs font-medium uppercase tracking-wider text-neutral-500">
             How it works
           </p>
-          <h2 className="max-w-xl text-balance text-3xl font-medium tracking-tight text-white sm:text-4xl">
-            Three steps. Then it watches for you.
+          <h2 className="max-w-2xl text-balance text-3xl font-medium tracking-tight text-white sm:text-4xl">
+            Choose. Scan. Review.
           </h2>
           <div className="mt-12 grid gap-10 sm:grid-cols-3">
             {[
               {
                 n: "01",
-                title: "Continue with GitHub",
-                body: "Sign in once. We connect your account when the GitHub App ships.",
+                title: "Choose a local folder",
+                body: "The desktop build reads only the folder you select. It does not scan your home directory or install anything at startup.",
               },
               {
                 n: "02",
-                title: "Open a PR or edit code",
-                body: "Rules run instantly. Pro unlocks deep AI analysis.",
+                title: "Run deterministic rules",
+                body: "Supported files go to the analysis backend you configure. Results include the file, line and rule behind every finding.",
               },
               {
                 n: "03",
-                title: "Accept the fix",
-                body: "One click replaces the bad line. Explanations stay readable.",
+                title: "Review the exact patch",
+                body: "A repair is previewed as a diff. Unsafe patches are refused. Applying one creates a backup and verifies the result.",
               },
             ].map((step) => (
               <article key={step.n}>
@@ -312,37 +233,43 @@ export function LandingPage() {
           </div>
         </section>
 
-        <section id="pricing" className="mx-auto max-w-5xl px-6 py-24">
-          <p className="mb-3 text-xs font-medium uppercase tracking-wider text-neutral-500">
-            Pricing
-          </p>
-          <h2 className="max-w-xl text-balance text-3xl font-medium tracking-tight text-white sm:text-4xl">
-            Start free. Go deep when you need AI.
-          </h2>
-          <div className="mt-10 grid max-w-xl overflow-hidden rounded-xl border border-white/[0.12] sm:grid-cols-2">
-            <div className="border-b border-white/[0.08] p-6 sm:border-b-0 sm:border-r">
-              <h3 className="text-sm font-medium text-white">Free</h3>
-              <p className="mt-2 text-3xl font-medium tracking-tight text-white">$0</p>
-              <ul className="mt-4 flex flex-col gap-2 text-sm text-neutral-400">
-                <li>Instant rules engine</li>
-                <li>Security &amp; vibe underlines</li>
-                <li>Plain-English explanations</li>
-              </ul>
+        <section className="mx-auto max-w-5xl px-6 py-20">
+          <div className="grid gap-10 sm:grid-cols-2">
+            <div>
+              <p className="mb-3 text-xs font-medium uppercase tracking-wider text-neutral-500">
+                Bring your own key
+              </p>
+              <h2 className="text-balance text-3xl font-medium tracking-tight text-white">
+                AI is optional.
+              </h2>
+              <p className="mt-4 text-neutral-400">
+                Grok explanations use an xAI key you supply. The key is held with your operating
+                system&apos;s secure storage; if that is unavailable, Codle refuses to save a
+                plaintext key. No Codle-funded AI key is used for customers.
+              </p>
             </div>
-            <div className="bg-white/[0.02] p-6">
-              <h3 className="text-sm font-medium text-white">Pro</h3>
-              <p className="mt-2 text-3xl font-medium tracking-tight text-white">Soon</p>
-              <ul className="mt-4 flex flex-col gap-2 text-sm text-neutral-400">
-                <li>Gemini deep analysis</li>
-                <li>Subtle logic &amp; race bugs</li>
-                <li>Best-path fix plans</li>
-              </ul>
+            <div id="limits">
+              <p className="mb-3 text-xs font-medium uppercase tracking-wider text-neutral-500">
+                Limits
+              </p>
+              <h2 className="text-balance text-3xl font-medium tracking-tight text-white">
+                Not production-ready.
+              </h2>
+              <p className="mt-4 text-neutral-400">
+                Hosted Supabase persistence, a completed GitHub consent callback, live database
+                inspection and a signed installer are not active. The local SQLite, GitHub scan
+                API, dashboard and SQL schema scanner are real. The audit verdict remains not
+                ready until the hosted and editor flows are verified.
+              </p>
             </div>
           </div>
-          <p className="mt-10 max-w-xl border-y border-white/[0.08] py-5 text-sm text-neutral-400">
-            <span className="text-neutral-200">We practice what we detect.</span> No purple
-            gradients, no emoji icon rows — the exact vibe-coded smells Codle underlines.
-          </p>
+          <div className="mt-10 rounded-lg border border-white/[0.1] border-l-2 border-l-amber-500/60 bg-white/[0.02] p-5 text-sm leading-relaxed text-neutral-400">
+            Codle does not claim to scan every file, every extension or every repository. The
+            desktop scans the folder you choose, and extension inspection reads local manifests.
+            GitHub repository results require an authorized account. The dashboard has a
+            repository picker, but a complete consent callback and private-repository access were
+            not verified in this build.
+          </div>
         </section>
 
         <CallToAction />
@@ -351,17 +278,17 @@ export function LandingPage() {
           <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4 px-6 text-sm text-neutral-500">
             <BrandMark />
             <nav className="flex gap-5">
-              <a href="#pricing" className="hover:text-neutral-300">
-                Pricing
+              <a href="#status" className="hover:text-neutral-300">
+                Build status
+              </a>
+              <a href="#limits" className="hover:text-neutral-300">
+                Limits
               </a>
               <a href="/scan" className="hover:text-neutral-300">
-                Scan
-              </a>
-              <a href={GITHUB_CONTINUE} className="hover:text-neutral-300">
-                GitHub
+                Web scan
               </a>
             </nav>
-            <span>© {new Date().getFullYear()} Codle</span>
+            <span>© {new Date().getFullYear()} Codle · Development build</span>
           </div>
         </footer>
       </div>

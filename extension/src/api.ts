@@ -20,7 +20,7 @@ export class CodleApi {
     const token = await this.getToken();
 
     const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (token && token !== "dev-mock-token") {
+    if (token) {
       headers["Authorization"] = `Bearer ${token}`;
     }
 
@@ -56,7 +56,7 @@ export class CodleApi {
     try {
       const token = await this.getToken();
       const headers: Record<string, string> = { "Content-Type": "application/json" };
-      if (token && token !== "dev-mock-token") {
+      if (token) {
         headers["Authorization"] = `Bearer ${token}`;
       }
       const resp = await fetch(`${this.backendUrl}/api/v1/analyze/verify`, {
@@ -91,7 +91,7 @@ export class CodleApi {
     try {
       const token = await this.getToken();
       const headers: Record<string, string> = { "Content-Type": "application/json" };
-      if (token && token !== "dev-mock-token") {
+      if (token) {
         headers["Authorization"] = `Bearer ${token}`;
       }
       const resp = await fetch(`${this.backendUrl}/api/v1/analyze/repair`, {

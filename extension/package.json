@@ -16,7 +16,7 @@
     "commands": [
       {
         "command": "codle.login",
-        "title": "Codle: Sign in with Google"
+        "title": "Codle: Connect GitHub"
       },
       {
         "command": "codle.logout",
@@ -25,6 +25,10 @@
       {
         "command": "codle.analyzeFile",
         "title": "Codle: Analyze Current File"
+      },
+      {
+        "command": "codle.scanWorkspace",
+        "title": "Codle: Scan Workspace"
       },
       {
         "command": "codle.nextIssue",
@@ -61,12 +65,22 @@
           "default": true,
           "description": "Enable real-time Codle analysis"
         },
-        "codle.googleClientId": {
-          "type": "string",
-          "default": "",
-          "description": "Google OAuth Client ID for sign-in"
+        "codle.scanWorkspaceLimit": {
+          "type": "number",
+          "default": 100,
+          "minimum": 1,
+          "maximum": 1000,
+          "description": "Maximum number of source files scanned by Codle: Scan Workspace"
         }
       }
+    },
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "codle.scanWorkspace",
+          "when": "workspaceFolderCount > 0"
+        }
+      ]
     },
     "colors": [
       {
