@@ -1,7 +1,7 @@
 import logging
 from urllib.parse import urlparse
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -87,6 +87,24 @@ app.include_router(ai.router, prefix="/api/v1")
 app.include_router(analyze.router, prefix="/api/v1")
 app.include_router(github.router, prefix="/api/v1")
 app.include_router(schema.router, prefix="/api/v1")
+
+
+@app.exception_handler(Exception)
+async def unhandled_error(request: Request, exc: Exception):
+    """Return JSON for every unexpected error, so a client can show the failure.
+
+    Log the type and the path only: a connection string or token must never
+    reach the log.
+    """
+    logger.error(
+        "Unhandled error on %s %s: %s",
+        request.method,
+        request.url.path,
+        type(exc).__name__,
+    )
+    return JSONResponse(
+        status_code=500, content={"detail": "The server could not complete the request."}
+    )
 
 
 @app.get("/health")

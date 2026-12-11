@@ -79,30 +79,56 @@ export function LoginPage() {
     let timer: number | undefined;
     const interval = Math.max(5, device.interval ?? 5) * 1000;
     const deviceCode = device.device_code;
+    const expiresAt = Date.now() + (device.expires_in ?? 900) * 1000;
+
+    function stopWith(message: string) {
+      setError(message);
+      setDevice(null);
+    }
 
     async function poll() {
       if (stopped.current) return;
+      if (Date.now() > expiresAt) {
+        stopWith("The GitHub code expired. Start again to get a new code.");
+        return;
+      }
+      let response: Response;
       try {
-        const response = await fetch(
+        response = await fetch(
           `${API_URL}/github/device/poll?device_code=${encodeURIComponent(deviceCode)}`
         );
-        const body = (await response.json()) as {
-          access_token?: string;
-          detail?: string;
-        };
-        if (stopped.current) return;
-        if (body.access_token) {
-          saveToken(body.access_token);
-          navigate("/dashboard", { replace: true });
-          return;
-        }
-        if (!response.ok) {
-          setError(body.detail ?? "GitHub sign-in failed. Try again.");
-          setDevice(null);
-          return;
-        }
       } catch {
-        // A network hiccup is not a denial. Keep waiting.
+        // A real network error is not a denial. Try again on the next tick.
+        if (!stopped.current) timer = window.setTimeout(poll, interval);
+        return;
+      }
+      if (stopped.current) return;
+      // A crashed function or a proxy error page is not JSON. Read it safely so
+      // the user sees a failure instead of an endless wait.
+      let body: { access_token?: string; detail?: string; status?: string } = {};
+      try {
+        body = (await response.json()) as typeof body;
+      } catch {
+        body = {};
+      }
+      if (stopped.current) return;
+      if (body.access_token) {
+        saveToken(body.access_token);
+        navigate("/dashboard", { replace: true });
+        return;
+      }
+      if (!response.ok) {
+        stopWith(
+          body.detail ??
+            `The server could not finish sign-in (HTTP ${response.status}). Check /health on the API.`
+        );
+        return;
+      }
+      if (!body.status) {
+        stopWith(
+          `The server sent an unexpected reply (HTTP ${response.status}). Check /health on the API.`
+        );
+        return;
       }
       if (!stopped.current) timer = window.setTimeout(poll, interval);
     }
