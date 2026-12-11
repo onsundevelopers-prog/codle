@@ -8,7 +8,8 @@ Starts PostgreSQL (throwaway), then runs the real uvicorn server with
 * the hosted AI status does not pretend a local model is reachable
 * CORS allows the configured origin and refuses another one
 * an unauthenticated analyze request is rejected
-* the app refuses to boot in production without CODLE_DATABASE_URL
+* a production boot without CODLE_DATABASE_URL serves a setup page and no
+  real route
 
 Run from ``backend/``:
     ../backend/.venv/bin/python test_production_boot.py
@@ -71,14 +72,14 @@ proc = subprocess.Popen(
 )
 
 
-def wait_ready(timeout: float = 45.0) -> None:
+def wait_ready(server_proc: subprocess.Popen, base: str, timeout: float = 45.0) -> None:
     deadline = time.time() + timeout
     while time.time() < deadline:
-        if proc.poll() is not None:
-            output = proc.stdout.read() if proc.stdout else ""
+        if server_proc.poll() is not None:
+            output = server_proc.stdout.read() if server_proc.stdout else ""
             raise AssertionError(f"server exited early:\n{output[-2000:]}")
         try:
-            if httpx.get(f"{BASE}/health/live", timeout=2).status_code == 200:
+            if httpx.get(f"{base}/health/live", timeout=2).status_code == 200:
                 return
         except httpx.HTTPError:
             pass
@@ -87,7 +88,7 @@ def wait_ready(timeout: float = 45.0) -> None:
 
 
 try:
-    wait_ready()
+    wait_ready(proc, BASE)
     client = httpx.Client(base_url=BASE, timeout=15)
 
     health = client.get("/health")
@@ -151,20 +152,55 @@ finally:
     except subprocess.TimeoutExpired:
         proc.kill()
 
-# A production boot without a database URL must stop, not fall back to SQLite.
-missing_env = {
-    **env,
-    "CODLE_DATABASE_URL": "",
-}
-check = subprocess.run(
-    [sys.executable, "-c", "import app.main"],
+# A production boot without a database URL must not serve real routes, and
+# must not fall back to SQLite. It serves a read-only setup page so the reason
+# is visible instead of an empty function error.
+missing_env = {**env, "CODLE_DATABASE_URL": ""}
+PORT2 = _free_port()
+BASE2 = f"http://127.0.0.1:{PORT2}"
+setup_proc = subprocess.Popen(
+    [
+        sys.executable,
+        "-m",
+        "uvicorn",
+        "app.main:app",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        str(PORT2),
+    ],
     env=missing_env,
-    capture_output=True,
+    stdout=subprocess.PIPE,
+    stderr=subprocess.STDOUT,
     text=True,
-    cwd=os.path.dirname(os.path.abspath(__file__)),
 )
-assert check.returncode != 0, "production booted without CODLE_DATABASE_URL"
-assert "CODLE_DATABASE_URL" in (check.stderr + check.stdout), check.stderr[-500:]
-print("PASS production refuses to boot without CODLE_DATABASE_URL")
+
+try:
+    wait_ready(setup_proc, BASE2)
+    setup_client = httpx.Client(base_url=BASE2, timeout=20)
+    assert setup_client.get("/health").status_code == 503
+    assert setup_client.get("/health/live").status_code == 200
+
+    setup_status = setup_client.get("/api/v1/status")
+    assert setup_status.status_code == 200, setup_status.text
+    body = setup_status.json()
+    assert body["sign_in_ready"] is False, body
+    assert any("CODLE_DATABASE_URL" in issue for issue in body["issues"]), body
+
+    blocked = setup_client.get("/api/v1/github/scans")
+    assert blocked.status_code == 503, blocked.text
+    assert "not configured" in blocked.json()["detail"], blocked.text
+    blocked_analyze = setup_client.post(
+        "/api/v1/analyze",
+        json={"file_path": "a.py", "language": "python", "content": "x = 1\n"},
+    )
+    assert blocked_analyze.status_code == 503, blocked_analyze.text
+    print("PASS production without a database serves a setup page, not real routes")
+finally:
+    setup_proc.terminate()
+    try:
+        setup_proc.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        setup_proc.kill()
 
 print("ALL PRODUCTION BOOT TESTS PASSED")
