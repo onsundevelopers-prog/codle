@@ -1,30 +1,118 @@
-import { useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import { BrandMark } from "@/components/Brand";
-import { API_URL } from "@/lib/api";
+import { API_URL, saveToken } from "@/lib/api";
+
+type Device = {
+  device_code: string;
+  user_code: string;
+  verification_uri: string;
+  interval?: number;
+  expires_in?: number;
+};
 
 export function LoginPage() {
+  const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+  const [device, setDevice] = useState<Device | null>(null);
+  const stopped = useRef(false);
+
+  async function startRedirect() {
+    const origin = encodeURIComponent(window.location.origin);
+    const response = await fetch(`${API_URL}/github/start?origin=${origin}`);
+    if (!response.ok) {
+      throw new Error(`GitHub sign-in could not start (${response.status}).`);
+    }
+    const body = (await response.json()) as { authorize_url?: string };
+    if (!body.authorize_url) {
+      throw new Error("The backend did not return a GitHub authorize URL.");
+    }
+    // GitHub returns the browser to redirect_uri. If that host is this
+    // machine but the page is served from somewhere else, the user would
+    // land on a dead page. Stop here and show the URL to register instead.
+    const redirectUri = new URL(body.authorize_url).searchParams.get("redirect_uri") ?? "";
+    const loopback = new Set(["127.0.0.1", "localhost", "[::1]"]);
+    const callbackHost = redirectUri ? new URL(redirectUri).hostname : "";
+    const pageHost = window.location.hostname;
+    if (callbackHost && loopback.has(callbackHost) && !loopback.has(pageHost)) {
+      throw new Error(
+        `GitHub will return to ${redirectUri}, which this browser cannot open. ` +
+          `Add ${window.location.origin}/api/v1/github/callback as the GitHub OAuth app callback URL.`
+      );
+    }
+    window.location.assign(body.authorize_url);
+  }
 
   async function startGithub() {
     setStarting(true);
     setError(null);
     try {
-      const response = await fetch(`${API_URL}/github/start`);
-      if (!response.ok) {
-        throw new Error(`GitHub sign-in could not start (${response.status}).`);
+      // The code flow keeps this page open. GitHub never navigates back to
+      // the private preview, so the preview gate cannot answer with a 403.
+      const response = await fetch(`${API_URL}/github/device/start`);
+      if (response.ok) {
+        const body = (await response.json()) as Device;
+        if (!body.device_code || !body.user_code || !body.verification_uri) {
+          throw new Error("GitHub did not return a sign-in code.");
+        }
+        setDevice(body);
+        setStarting(false);
+        return;
       }
-      const body = (await response.json()) as { authorize_url?: string };
-      if (!body.authorize_url) {
-        throw new Error("The backend did not return a GitHub authorize URL.");
-      }
-      window.location.assign(body.authorize_url);
+      // Device flow is off for this GitHub app. Use the redirect flow.
+      await startRedirect();
     } catch (err) {
       setError(err instanceof Error ? err.message : "GitHub sign-in could not start.");
       setStarting(false);
     }
   }
+
+  useEffect(() => {
+    if (!device) return;
+    stopped.current = false;
+    let timer: number | undefined;
+    const interval = Math.max(5, device.interval ?? 5) * 1000;
+    const deviceCode = device.device_code;
+
+    async function poll() {
+      if (stopped.current) return;
+      try {
+        const response = await fetch(
+          `${API_URL}/github/device/poll?device_code=${encodeURIComponent(deviceCode)}`
+        );
+        const body = (await response.json()) as {
+          access_token?: string;
+          detail?: string;
+        };
+        if (stopped.current) return;
+        if (body.access_token) {
+          saveToken(body.access_token);
+          navigate("/dashboard", { replace: true });
+          return;
+        }
+        if (!response.ok) {
+          setError(body.detail ?? "GitHub sign-in failed. Try again.");
+          setDevice(null);
+          return;
+        }
+      } catch {
+        // A network hiccup is not a denial. Keep waiting.
+      }
+      if (!stopped.current) timer = window.setTimeout(poll, interval);
+    }
+
+    timer = window.setTimeout(poll, interval);
+    return () => {
+      stopped.current = true;
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [device, navigate]);
+
+  const verifyUrl =
+    device && (device.verification_uri.startsWith("http")
+      ? device.verification_uri
+      : `https://${device.verification_uri}`);
 
   return (
     <div className="relative flex min-h-screen items-center justify-center bg-black px-6 text-neutral-100">
@@ -38,22 +126,51 @@ export function LoginPage() {
           Use GitHub to authorize Codle. Codle stores the GitHub grant on the backend and gives
           this browser a Codle session. It never puts a GitHub token in the browser.
         </p>
-        <button
-          type="button"
-          onClick={startGithub}
-          disabled={starting}
-          className="mt-7 inline-flex h-11 w-full items-center justify-center rounded-md bg-white px-5 text-sm font-medium text-black transition-colors hover:bg-neutral-200 disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          {starting ? "Opening GitHub…" : "Continue with GitHub"}
-        </button>
+
+        {device && verifyUrl ? (
+          <div className="mt-7 rounded-md border border-white/[0.12] bg-white/[0.03] p-4">
+            <p className="text-sm text-neutral-300">Open GitHub and enter this code:</p>
+            <p className="mt-2 select-all font-mono text-2xl tracking-[0.2em] text-white">
+              {device.user_code}
+            </p>
+            <a
+              href={verifyUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-3 inline-flex text-sm text-white underline underline-offset-4"
+            >
+              Open GitHub device page
+            </a>
+            <p className="mt-3 text-xs leading-relaxed text-neutral-500">
+              This page waits for the approval. It updates by itself, so do not close it.
+            </p>
+            <button
+              type="button"
+              onClick={() => setDevice(null)}
+              className="mt-4 text-xs text-neutral-400 underline underline-offset-4"
+            >
+              Cancel
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={startGithub}
+            disabled={starting}
+            className="mt-7 inline-flex h-11 w-full items-center justify-center rounded-md bg-white px-5 text-sm font-medium text-black transition-colors hover:bg-neutral-200 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {starting ? "Opening GitHub…" : "Continue with GitHub"}
+          </button>
+        )}
+
         {error && (
           <p role="alert" className="mt-4 rounded-md border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">
             {error}
           </p>
         )}
         <p className="mt-6 border-t border-white/[0.08] pt-4 text-xs leading-relaxed text-neutral-500">
-          This flow needs a GitHub OAuth app whose callback URL matches this backend. If the
-          callback is not configured, GitHub will reject the authorization.
+          The code flow needs "Device flow" enabled in the GitHub OAuth app settings. If it is off,
+          Codle uses the redirect flow, and the OAuth app callback URL must match this backend.
         </p>
       </main>
     </div>

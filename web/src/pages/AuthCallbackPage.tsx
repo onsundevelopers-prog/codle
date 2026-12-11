@@ -7,6 +7,13 @@ export function AuthCallbackPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    // GitHub sends back ?error=... when it refuses the authorization.
+    const search = new URLSearchParams(window.location.search);
+    const githubError = search.get("error_description") ?? search.get("error");
+    if (githubError) {
+      setError(`GitHub sign-in failed: ${githubError}`);
+      return;
+    }
     const params = new URLSearchParams(window.location.hash.replace(/^#/, ""));
     const token = params.get("access_token");
     if (!token) {

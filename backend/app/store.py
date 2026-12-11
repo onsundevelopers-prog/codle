@@ -80,7 +80,8 @@ def _initialize(path: Path) -> None:
     );
     CREATE TABLE IF NOT EXISTS oauth_states (
         state TEXT PRIMARY KEY,
-        created_at TEXT NOT NULL
+        created_at TEXT NOT NULL,
+        origin TEXT
     );
     CREATE TABLE IF NOT EXISTS scans (
         id TEXT PRIMARY KEY,
@@ -157,6 +158,11 @@ def _initialize(path: Path) -> None:
     """
     with sqlite3.connect(path) as conn:
         conn.executescript(schema)
+        # Backfill the origin column for databases created before it existed.
+        try:
+            conn.execute("ALTER TABLE oauth_states ADD COLUMN origin TEXT")
+        except sqlite3.OperationalError:
+            pass
 
 
 def initialize() -> None:
@@ -271,25 +277,29 @@ def get_github_connection(user_id: str) -> dict[str, Any] | None:
     }
 
 
-def create_oauth_state(state: str) -> None:
+def create_oauth_state(state: str, origin: str | None = None) -> None:
+    cutoff = (datetime.now(UTC) - timedelta(minutes=10)).isoformat()
     with connection() as conn:
+        # Drop expired states so the table cannot grow without bound.
+        conn.execute("DELETE FROM oauth_states WHERE created_at < ?", (cutoff,))
         conn.execute(
-            "INSERT INTO oauth_states (state, created_at) VALUES (?, ?)",
-            (state, _now()),
+            "INSERT INTO oauth_states (state, created_at, origin) VALUES (?, ?, ?)",
+            (state, _now(), origin),
         )
 
 
-def consume_oauth_state(state: str) -> bool:
+def consume_oauth_state(state: str) -> tuple[bool, str | None]:
     cutoff = (datetime.now(UTC) - timedelta(minutes=10)).isoformat()
     with connection() as conn:
         row = conn.execute(
-            "SELECT state FROM oauth_states WHERE state = ? AND created_at >= ?",
+            "SELECT origin FROM oauth_states WHERE state = ? AND created_at >= ?",
             (state, cutoff),
         ).fetchone()
         if not row:
-            return False
+            return False, None
+        origin = row["origin"]
         conn.execute("DELETE FROM oauth_states WHERE state = ?", (state,))
-        return True
+        return True, origin
 
 
 def create_scan(user_id: str, owner: str, repo: str, ref: str | None) -> str:

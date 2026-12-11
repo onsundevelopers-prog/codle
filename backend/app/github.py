@@ -9,14 +9,15 @@ import secrets
 import tarfile
 import uuid
 from typing import Any
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, urlparse
 
 import httpx
-from cryptography.fernet import Fernet, InvalidToken
+from cryptography.fernet import Fernet
 
 from app import store
 from app.analysis.service import analyze_code
 from app.config import settings
+from app.crypto import SecretError, decrypt_secret, encrypt_secret
 from app.models import AnalyzeRequest
 
 GITHUB_API = "https://api.github.com"
@@ -66,13 +67,13 @@ def _fernet() -> Fernet:
 
 
 def encrypt_token(token: str) -> str:
-    return _fernet().encrypt(token.encode("utf-8")).decode("ascii")
+    return encrypt_secret(token)
 
 
 def decrypt_token(value: str) -> str:
     try:
-        return _fernet().decrypt(value.encode("ascii")).decode("utf-8")
-    except (InvalidToken, ValueError) as exc:
+        return decrypt_secret(value)
+    except SecretError as exc:
         raise GitHubError(401, "The stored GitHub authorization cannot be read.") from exc
 
 
@@ -109,12 +110,15 @@ async def _get_json(path: str, token: str | None) -> Any:
     return response.json()
 
 
-def oauth_authorize_url(state: str) -> str:
+def oauth_authorize_url(state: str, redirect_uri: str | None = None) -> str:
     if not settings.github_client_id:
         raise GitHubError(503, "GitHub OAuth is not configured. Set github_client_id.")
+    uri = (redirect_uri or settings.github_redirect_uri).strip()
+    if not uri:
+        raise GitHubError(503, "GitHub OAuth redirect URI is not configured.")
     params = {
         "client_id": settings.github_client_id,
-        "redirect_uri": settings.github_redirect_uri,
+        "redirect_uri": uri,
         "scope": settings.github_scopes,
         "state": state,
         "allow_signup": "true",
@@ -122,9 +126,10 @@ def oauth_authorize_url(state: str) -> str:
     return GITHUB_AUTHORIZE + "?" + urlencode(params)
 
 
-async def exchange_code(code: str) -> dict[str, Any]:
+async def exchange_code(code: str, redirect_uri: str | None = None) -> dict[str, Any]:
     if not settings.github_client_id or not settings.github_client_secret:
         raise GitHubError(503, "GitHub OAuth is not configured.")
+    uri = (redirect_uri or settings.github_redirect_uri).strip()
     async with httpx.AsyncClient(timeout=25) as client:
         response = await client.post(
             GITHUB_TOKEN,
@@ -133,7 +138,7 @@ async def exchange_code(code: str) -> dict[str, Any]:
                 "client_id": settings.github_client_id,
                 "client_secret": settings.github_client_secret,
                 "code": code,
-                "redirect_uri": settings.github_redirect_uri,
+                "redirect_uri": uri,
             },
         )
     if response.status_code >= 400:
@@ -169,9 +174,51 @@ async def github_user(token: str) -> dict[str, Any]:
     }
 
 
-async def connect_account(code: str) -> tuple[str, dict[str, Any]]:
-    token_info = await exchange_code(code)
-    token = token_info["access_token"]
+DEVICE_CODE_URL = "https://github.com/login/device/code"
+DEVICE_TOKEN_URL = "https://github.com/login/oauth/access_token"
+DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
+
+
+async def device_start() -> dict[str, Any]:
+    """Start the GitHub device flow. No browser redirect, so a private preview
+    host is never asked to answer a navigation from github.com."""
+    if not settings.github_client_id:
+        raise GitHubError(503, "GitHub OAuth is not configured. Set github_client_id.")
+    async with httpx.AsyncClient(timeout=25) as client:
+        response = await client.post(
+            DEVICE_CODE_URL,
+            data={"client_id": settings.github_client_id, "scope": settings.github_scopes},
+            headers={"Accept": "application/json"},
+        )
+    payload: dict[str, Any] = response.json() if response.content else {}
+    if response.status_code >= 400 or payload.get("error"):
+        detail = (
+            payload.get("error_description")
+            or payload.get("error")
+            or f"HTTP {response.status_code}"
+        )
+        raise GitHubError(502, f"GitHub device flow is not available: {detail}")
+    return payload
+
+
+async def device_poll(device_code: str) -> dict[str, Any]:
+    if not settings.github_client_id:
+        raise GitHubError(503, "GitHub OAuth is not configured. Set github_client_id.")
+    async with httpx.AsyncClient(timeout=25) as client:
+        response = await client.post(
+            DEVICE_TOKEN_URL,
+            data={
+                "client_id": settings.github_client_id,
+                "device_code": device_code,
+                "grant_type": DEVICE_GRANT,
+            },
+            headers={"Accept": "application/json"},
+        )
+    return response.json() if response.content else {}
+
+
+async def sign_in_with_token(token: str, scope: str = "") -> tuple[str, dict[str, Any]]:
+    """Save the GitHub account and token, and return the Codle user."""
     user = await github_user(token)
     user_id = f"github:{user['id']}"
     store.upsert_user(
@@ -186,18 +233,60 @@ async def connect_account(code: str) -> tuple[str, dict[str, Any]]:
         github_id=user["id"],
         login=user["login"],
         token_encrypted=encrypt_token(token),
-        scopes=token_info.get("scope", ""),
+        scopes=scope,
     )
     return user_id, user
 
 
-def new_state() -> str:
+async def connect_account(code: str, redirect_uri: str | None = None) -> tuple[str, dict[str, Any]]:
+    token_info = await exchange_code(code, redirect_uri)
+    return await sign_in_with_token(
+        token_info["access_token"], token_info.get("scope", "")
+    )
+
+
+PREVIEW_SUFFIXES = (".agent37.app", ".freebuff.site")
+
+
+def resolve_origin(value: str | None, allowed: set[str], *, is_production: bool) -> str | None:
+    """Keep only origins this deployment may send the browser back to."""
+    origin = normalize_origin(value)
+    if not origin:
+        return None
+    if origin in allowed:
+        return origin
+    if not is_production:
+        host = (urlparse(origin).hostname or "").lower()
+        if host in {"localhost", "127.0.0.1", "::1"} or host.endswith(PREVIEW_SUFFIXES):
+            return origin
+    return None
+
+
+def normalize_origin(value: str | None) -> str | None:
+    """Accept only a bare http(s) origin such as https://host.example."""
+    if not value:
+        return None
+    value = value.strip()
+    if len(value) > 200:
+        return None
+    try:
+        parsed = urlparse(value)
+    except ValueError:
+        return None
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        return None
+    if parsed.path not in {"", "/"} or parsed.params or parsed.query or parsed.fragment:
+        return None
+    return f"{parsed.scheme}://{parsed.netloc}"
+
+
+def new_state(origin: str | None = None) -> str:
     state = secrets.token_urlsafe(32)
-    store.create_oauth_state(state)
+    store.create_oauth_state(state, origin)
     return state
 
 
-def consume_state(state: str) -> bool:
+def consume_state(state: str) -> tuple[bool, str | None]:
     return store.consume_oauth_state(state)
 
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import time
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -17,20 +18,59 @@ from app.routers.auth import get_current_user
 
 router = APIRouter(prefix="/github", tags=["github"])
 _NAME = re.compile(r"^[A-Za-z0-9_.-]+$")
+_CALLBACK_PATH = "/api/v1/github/callback"
 
 
 def _github_error(exc: github.GitHubError) -> HTTPException:
     return HTTPException(status_code=exc.status_code, detail=exc.detail)
 
 
+def _allowed_origins() -> set[str]:
+    allowed = set(settings.cors_origin_list)
+    web = github.normalize_origin(settings.web_url)
+    if web:
+        allowed.add(web)
+    return allowed
+
+
+def _redirect_uri(origin: str | None) -> str:
+    if origin:
+        return f"{origin.rstrip('/')}{_CALLBACK_PATH}"
+    return settings.github_redirect_uri
+
+
+def _auth_payload(user, github_user: dict) -> dict:
+    return {
+        "access_token": create_access_token(user.id),
+        "user": {
+            "id": user.id,
+            "email": user.email,
+            "name": user.name,
+            "picture": user.picture,
+            "plan": user.plan,
+            "github_login": github_user["login"],
+        },
+    }
+
+
+_DEVICE_MIN_INTERVAL = 5.0
+_device_last_poll: dict[str, float] = {}
+
+
 @router.get("/start")
-async def oauth_start() -> dict:
-    state = github.new_state()
+async def oauth_start(origin: str | None = Query(default=None)) -> dict:
+    # The browser sends the origin it is actually served from. The backend
+    # redirects back to that same origin after GitHub, so a preview link that
+    # is only valid on one host is not replaced by a different host.
+    safe_origin = github.resolve_origin(
+        origin, _allowed_origins(), is_production=settings.is_production
+    )
+    state = github.new_state(safe_origin)
     try:
-        url = github.oauth_authorize_url(state)
+        url = github.oauth_authorize_url(state, _redirect_uri(safe_origin))
     except github.GitHubError as exc:
         raise _github_error(exc) from exc
-    return {"authorize_url": url, "state": state}
+    return {"authorize_url": url, "state": state, "redirect_uri": _redirect_uri(safe_origin)}
 
 
 @router.get("/callback")
@@ -39,34 +79,69 @@ async def oauth_callback(
     code: str = Query(min_length=1),
     state: str = Query(min_length=1),
 ):
-    if not github.consume_state(state):
+    found, origin = github.consume_state(state)
+    if not found:
         raise HTTPException(status_code=400, detail="Invalid or expired GitHub OAuth state.")
     try:
-        user_id, github_user = await github.connect_account(code)
+        user_id, github_user = await github.connect_account(code, _redirect_uri(origin))
     except github.GitHubError as exc:
         raise _github_error(exc) from exc
     user = store.get_user(user_id)
     if not user:
         raise HTTPException(status_code=500, detail="The GitHub account could not be saved.")
-    token = create_access_token(user.id)
-    profile = {
-        "id": user.id,
-        "email": user.email,
-        "name": user.name,
-        "picture": user.picture,
-        "plan": user.plan,
-        "github_login": github_user["login"],
-    }
+    payload = _auth_payload(user, github_user)
     # Browser navigation receives a redirect with the session in the URL fragment.
     # API clients can request JSON explicitly. The fragment is not sent to a server.
     if "application/json" in request.headers.get("accept", ""):
-        return AuthResponse(access_token=token, user=profile)
+        return AuthResponse(**payload)
+    base = (origin or settings.web_url).rstrip("/")
     target = (
-        f"{settings.web_url.rstrip('/')}/auth/callback"
-        f"#access_token={quote(token, safe='')}"
+        f"{base}/auth/callback"
+        f"#access_token={quote(payload['access_token'], safe='')}"
         f"&github_login={quote(github_user['login'], safe='')}"
     )
     return RedirectResponse(target, status_code=302)
+
+
+@router.get("/device/start")
+async def device_start() -> dict:
+    """Return a short code for github.com/login/device. No redirect back to
+    this app, so a private preview host cannot answer a 403."""
+    try:
+        return await github.device_start()
+    except github.GitHubError as exc:
+        raise _github_error(exc) from exc
+
+
+@router.get("/device/poll")
+async def device_poll(device_code: str = Query(min_length=10, max_length=200)) -> dict:
+    now = time.monotonic()
+    last = _device_last_poll.get(device_code)
+    if last is not None and now - last < _DEVICE_MIN_INTERVAL:
+        return {"status": "pending"}
+    if len(_device_last_poll) > 512:
+        _device_last_poll.clear()
+    _device_last_poll[device_code] = now
+    try:
+        payload = await github.device_poll(device_code)
+    except github.GitHubError as exc:
+        raise _github_error(exc) from exc
+    error = payload.get("error")
+    if error in {"authorization_pending", "slow_down"}:
+        return {"status": "pending"}
+    if error:
+        raise HTTPException(
+            status_code=400,
+            detail=payload.get("error_description") or f"GitHub sign-in failed: {error}",
+        )
+    token = payload.get("access_token")
+    if not token:
+        raise HTTPException(status_code=502, detail="GitHub did not return an access token.")
+    user_id, github_user = await github.sign_in_with_token(token, payload.get("scope", ""))
+    user = store.get_user(user_id)
+    if not user:
+        raise HTTPException(status_code=500, detail="The GitHub account could not be saved.")
+    return {"status": "ok", **_auth_payload(user, github_user)}
 
 
 @router.get("/status")

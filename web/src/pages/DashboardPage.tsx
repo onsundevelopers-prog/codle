@@ -207,7 +207,8 @@ export function DashboardPage() {
     if (!token) return;
     setError(null);
     try {
-      const response = await fetch(`${API_URL}/github/start`);
+      const origin = encodeURIComponent(window.location.origin);
+      const response = await fetch(`${API_URL}/github/start?origin=${origin}`);
       if (!response.ok) throw new Error(`GitHub sign-in could not start (${response.status}).`);
       const body = (await response.json()) as { authorize_url?: string };
       if (!body.authorize_url) throw new Error("GitHub sign-in URL is missing.");
