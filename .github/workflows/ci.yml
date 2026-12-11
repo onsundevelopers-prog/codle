@@ -23,14 +23,21 @@ jobs:
         working-directory: backend
         env:
           CODLE_ENV: development
-          CODLE_SECRET_KEY: ci-secret-not-production
+          CODLE_SECRET_KEY: ci-secret-not-production-for-tests
           CODLE_DB_PATH: ${{ runner.temp }}/codle-schema.db
         run: python test_schema_backend.py
+      - name: AI settings and provider tests
+        working-directory: backend
+        env:
+          CODLE_ENV: development
+          CODLE_SECRET_KEY: ci-secret-not-production-for-tests
+          CODLE_DB_PATH: ${{ runner.temp }}/codle-ai.db
+        run: python test_ai_backend.py
       - name: GitHub OAuth and real scan tests
         working-directory: backend
         env:
           CODLE_ENV: development
-          CODLE_SECRET_KEY: ci-secret-not-production
+          CODLE_SECRET_KEY: ci-secret-not-production-for-tests
           CODLE_DB_PATH: ${{ runner.temp }}/codle-github.db
         run: python test_github_backend.py
 

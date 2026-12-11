@@ -10,7 +10,7 @@ Codle scans a project folder you choose, shows rule-backed findings and prepares
 
 ```
 codle/
-├── backend/                  FastAPI analysis API and PostgreSQL migrations
+├── backend/                  FastAPI analysis API and PostgreSQL schema
 ├── packages/codle-core/      Shared scan, repair, extension and AI client code
 ├── cli/                      codle-cli source package
 ├── desktop/                  Electron desktop development build

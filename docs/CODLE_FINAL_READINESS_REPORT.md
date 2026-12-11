@@ -12,7 +12,7 @@ not treat a compile as proof that a user flow works.
 Added since the first pass:
 
 - Supabase-Auth migrations `001`–`008`, seed, two-user RLS test and a local
-  PostgreSQL harness (now kept only in `docs/legacy/supabase-auth-schema/`).
+  PostgreSQL harness (retired; see `docs/legacy/supabase-auth-schema/README.md`).
   Applied to a throwaway PostgreSQL: 18 tables, RLS on all 18, 37 policies.
   **Superseded:** the product now uses `backend/app/schema_postgres.py`, one
   identity source (GitHub OAuth) and RLS deny-all. See

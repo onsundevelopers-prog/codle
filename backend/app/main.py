@@ -1,4 +1,5 @@
 import logging
+from urllib.parse import urlparse
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -9,6 +10,14 @@ from app.config import settings
 from app.routers import ai, analyze, auth, github, schema
 
 logger = logging.getLogger("codle.api")
+
+
+def _is_local_url(value: str) -> bool:
+    host = (urlparse(value).hostname or "").lower()
+    return host in {"localhost", "127.0.0.1", "::1", "0.0.0.0"} or host.endswith(
+        ".localhost"
+    )
+
 
 app = FastAPI(
     title="Codle API",
@@ -40,6 +49,21 @@ if settings.is_production:
             "CODLE_DATABASE_URL must be set in production. SQLite is local-only "
             "and does not persist in a serverless function."
         )
+    if not settings.github_client_id.strip() or not settings.github_client_secret.strip():
+        raise RuntimeError(
+            "CODLE_GITHUB_CLIENT_ID and CODLE_GITHUB_CLIENT_SECRET must be set in "
+            "production; sign-in does not work without them"
+        )
+    for name, value in (
+        ("CODLE_WEB_URL", settings.web_url),
+        ("CODLE_GITHUB_REDIRECT_URI", settings.github_redirect_uri),
+    ):
+        if not value.startswith("https://") or _is_local_url(value):
+            raise RuntimeError(
+                f"{name} must be the public https URL in production, not {value}"
+            )
+    if any(not origin.startswith("https://") for origin in origins):
+        raise RuntimeError("CODLE_CORS_ORIGINS must contain https origins only")
 else:
     # Local extension + Vite landing page
     origins = settings.cors_origin_list or [

@@ -18,6 +18,6 @@ restricted. Never put the database URL, the service role key or a secret key in
 the frontend.
 
 The older Supabase-Auth migration set (profiles keyed to `auth.users`) is not
-used by this application. It is kept for reference in
-`docs/legacy/supabase-auth-schema/` and must not be applied to the Codle
-database; it would create a second, conflicting set of tables.
+used by this application and was removed from the tree; see
+`docs/legacy/supabase-auth-schema/README.md`. Do not restore or apply it to the
+Codle database; it would create a second, conflicting set of tables.

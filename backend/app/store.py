@@ -16,6 +16,7 @@ from typing import Any
 
 from app import db
 from app.models import UserProfile
+from app.schema_postgres import SCHEMA_VERSION
 from app.schema_postgres import STATEMENTS as POSTGRES_SCHEMA
 
 _lock = threading.Lock()
@@ -24,11 +25,6 @@ _schema_ready = False
 
 def _now() -> str:
     return datetime.now(UTC).isoformat()
-
-
-def db_path():
-    """Where the local SQLite file lives (development and tests only)."""
-    return db.sqlite_path()
 
 
 def _sqlite_schema() -> str:
@@ -141,13 +137,30 @@ def _sqlite_schema() -> str:
     """
 
 
+def _schema_is_current(conn: db.Connection) -> bool:
+    """One cheap SELECT on a normal start; a fresh database raises and runs DDL."""
+    try:
+        row = conn.execute(
+            "SELECT version FROM schema_migrations WHERE version = ?",
+            (SCHEMA_VERSION,),
+        ).fetchone()
+        return row is not None
+    except Exception:
+        # A missing table aborts a Postgres transaction. Recover it.
+        conn.rollback()
+        return False
+
+
 def _ensure_schema(conn: db.Connection) -> None:
-    """Create the tables once per process. Every statement is idempotent."""
+    """Create the tables once per database version, once per process."""
     global _schema_ready
     if _schema_ready:
         return
     with _lock:
         if _schema_ready:
+            return
+        if _schema_is_current(conn):
+            _schema_ready = True
             return
         if db.is_postgres():
             for statement in POSTGRES_SCHEMA:
@@ -159,6 +172,15 @@ def _ensure_schema(conn: db.Connection) -> None:
                 conn.execute("ALTER TABLE oauth_states ADD COLUMN origin TEXT")
             except Exception:
                 pass
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS schema_migrations "
+            "(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)"
+        )
+        conn.execute(
+            "INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?) "
+            "ON CONFLICT DO NOTHING",
+            (SCHEMA_VERSION, _now()),
+        )
         _schema_ready = True
 
 
@@ -167,11 +189,6 @@ def connection():
     with db.connection() as conn:
         _ensure_schema(conn)
         yield conn
-
-
-def initialize() -> None:
-    with connection():
-        pass
 
 
 def ping() -> None:
@@ -619,7 +636,3 @@ def diagnostic_snapshot() -> dict[str, Any]:
                 f'SELECT COUNT(*) AS n FROM "{table}"'
             ).fetchone()["n"]
     return {"dialect": db.database_label(), "tables": counts}
-
-
-def safe_json(value: Any) -> str:
-    return json.dumps(value, separators=(",", ":"), default=str)

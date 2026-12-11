@@ -1,12 +1,12 @@
 # Retired: Supabase Auth schema
 
-These files are history, not part of the deployed product. They build a
-18-table schema keyed to `auth.users` and Supabase Auth. Codle does not use
-Supabase Auth: the only identity is GitHub OAuth, and the API owns sessions.
+This directory is a marker only. The 18-table Supabase Auth schema that used to
+live here is retired and is no longer in the tree. It is available in git
+history (commit `39cb92c`, path `docs/legacy/supabase-auth-schema/`).
 
-The live schema is `backend/app/schema_postgres.py`, applied by the API.
+Codle does not use Supabase Auth: the only identity is GitHub OAuth, and the
+API owns sessions. The live schema is `backend/app/schema_postgres.py`, applied
+by the API.
 
-Do not run these files on the Codle database. Their table names (`profiles`,
-`github_connections`, `scans`) conflict with the canonical schema. The local
-test harness paths in `tests/run_local_pg.py` refer to the old `supabase/`
-layout and will not run from here.
+Do not restore or apply those files. Their table names (`profiles`,
+`github_connections`, `scans`) conflict with the canonical schema.

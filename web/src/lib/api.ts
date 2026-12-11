@@ -17,7 +17,6 @@ export const API_URL = resolveApiUrl(
 
 // The version suffix lets a future format change ignore old values.
 export const TOKEN_KEY = "codle.session.v1";
-const LEGACY_TOKEN_KEY = "codle.access_token";
 const UNAUTHORIZED_EVENT = "codle:unauthorized";
 
 // localStorage can throw (for example in private mode). A memory fallback keeps
@@ -88,22 +87,8 @@ export function isTokenExpired(token: string, skewSeconds = 30): boolean {
   return payload.exp * 1000 <= Date.now() + skewSeconds * 1000;
 }
 
-function migrateLegacyToken(): string | null {
-  let legacy: string | null = null;
-  try {
-    legacy = window.sessionStorage.getItem(LEGACY_TOKEN_KEY);
-    window.sessionStorage.removeItem(LEGACY_TOKEN_KEY);
-  } catch {
-    legacy = null;
-  }
-  if (!legacy) legacy = storageGet(LEGACY_TOKEN_KEY);
-  storageRemove(LEGACY_TOKEN_KEY);
-  if (legacy) storageSet(TOKEN_KEY, legacy);
-  return legacy;
-}
-
 export function readToken(): string | undefined {
-  const stored = storageGet(TOKEN_KEY) ?? memoryToken ?? migrateLegacyToken();
+  const stored = storageGet(TOKEN_KEY) ?? memoryToken;
   if (!stored) return undefined;
   if (isTokenExpired(stored)) {
     clearToken();
@@ -121,12 +106,6 @@ export function saveToken(token: string): void {
 export function clearToken(): void {
   memoryToken = null;
   storageRemove(TOKEN_KEY);
-  storageRemove(LEGACY_TOKEN_KEY);
-  try {
-    window.sessionStorage.removeItem(LEGACY_TOKEN_KEY);
-  } catch {
-    // Storage is unavailable; the memory value is already cleared.
-  }
 }
 
 /**

@@ -90,6 +90,18 @@ def client_ip(request: Request) -> str:
     return "unknown"
 
 
+def check_device_limits(
+    bucket: str, key: str, *, limit: int, window_seconds: int, detail: str
+) -> None:
+    """Cap an unauthenticated endpoint per key (a client IP or a device code)."""
+    if not _limiter.check_and_commit(
+        (f"{bucket}:{key}",), limit=limit, window_seconds=window_seconds
+    ):
+        raise HTTPException(
+            status_code=429, detail=detail, headers={"Retry-After": "60"}
+        )
+
+
 def check_ai_test_limits(request: Request, user_id: str) -> None:
     """Cap paid provider probe calls (POST /ai/test) per user and per IP."""
     ip = client_ip(request)

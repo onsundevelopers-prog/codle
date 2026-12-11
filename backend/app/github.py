@@ -13,7 +13,6 @@ from typing import Any
 from urllib.parse import quote, urlencode, urlparse
 
 import httpx
-from cryptography.fernet import Fernet
 
 from app import store
 from app.analysis.service import analyze_code
@@ -64,13 +63,6 @@ class GitHubError(Exception):
         self.status_code = status_code
         self.detail = detail
         self.retry_after = retry_after
-
-
-def _fernet() -> Fernet:
-    key = base64.urlsafe_b64encode(
-        hashlib.sha256(settings.secret_key.encode("utf-8")).digest()
-    )
-    return Fernet(key)
 
 
 def encrypt_token(token: str) -> str:

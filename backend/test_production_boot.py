@@ -17,6 +17,7 @@ Run from ``backend/``:
 from __future__ import annotations
 
 import os
+import socket
 import subprocess
 import sys
 import tempfile
@@ -25,7 +26,14 @@ import time
 import httpx
 import pgserver
 
-PORT = 8011
+
+def _free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+PORT = _free_port()
 BASE = f"http://127.0.0.1:{PORT}"
 DATA = tempfile.mkdtemp(prefix="codle-prod-pg-")
 server = pgserver.get_server(DATA, cleanup_mode="delete")
@@ -131,6 +139,10 @@ try:
     # the status is a real GitHub error. Only routing and auth are asserted.
     device = client.get("/api/v1/github/device/start")
     assert device.status_code not in (401, 404, 405), device.text
+    if device.status_code != 200:
+        body = device.json()
+        assert device.status_code == 502, (device.status_code, body)
+        assert body.get("detail") and body["detail"] != "Internal Server Error", body
     print(f"PASS GitHub sign-in endpoints answer in production config ({device.status_code})")
 finally:
     proc.terminate()

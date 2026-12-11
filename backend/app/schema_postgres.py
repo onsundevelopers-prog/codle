@@ -17,7 +17,12 @@ shapes in ``store._sqlite_schema``).
 
 from __future__ import annotations
 
+# Bump this when a statement below changes, so an existing database applies the
+# new schema on the next cold start instead of skipping the whole list.
+SCHEMA_VERSION = 1
+
 TABLES: tuple[str, ...] = (
+    "schema_migrations",
     "users",
     "github_connections",
     "oauth_states",
@@ -30,6 +35,12 @@ TABLES: tuple[str, ...] = (
 )
 
 STATEMENTS: tuple[str, ...] = (
+    """
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+        version INTEGER PRIMARY KEY,
+        applied_at TEXT NOT NULL
+    )
+    """,
     """
     CREATE TABLE IF NOT EXISTS users (
         id TEXT PRIMARY KEY,
@@ -169,7 +180,8 @@ STATEMENTS: tuple[str, ...] = (
                 FOREACH table_name IN ARRAY ARRAY[
                     'users', 'github_connections', 'oauth_states', 'scans',
                     'findings', 'schema_scans', 'schema_tables',
-                    'schema_relationships', 'ai_settings'
+                    'schema_relationships', 'ai_settings',
+                    'schema_migrations'
                 ]
                 LOOP
                     EXECUTE 'REVOKE ALL ON TABLE public.' || quote_ident(table_name)

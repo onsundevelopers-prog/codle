@@ -124,7 +124,7 @@ A container-local SQLite file is not durable across deploys. Use PostgreSQL.
 - [ ] Migrations applied in order; RLS check returns zero rows.
 - [ ] CORS list exact, no wildcard.
 - [ ] GitHub OAuth app callback exact; Device flow enabled.
-- [ ] `/health` returns `{"status":"ok","service":"codle"}`.
+- [ ] `/health` returns `{"status":"ok","service":"codle","database":"ok"}`.
 - [ ] Sign-in ends on `/dashboard`.
 - [ ] A scan survives a redeploy.
 - [ ] `CODLE_ALLOW_DEV_ANALYZE=false`.

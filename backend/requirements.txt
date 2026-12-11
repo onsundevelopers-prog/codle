@@ -4,9 +4,9 @@ pydantic>=2.10.0
 pydantic-settings>=2.6.0
 # JWT only (HS256). PyJWT avoids the unpatched ecdsa tree of python-jose.
 PyJWT>=2.10.0
+# Fernet for stored GitHub tokens and user AI keys (app/crypto.py).
+cryptography>=43.0.0
 httpx>=0.28.0
 openai>=1.57.0
-python-multipart>=0.0.18
-redis>=5.2.0
 # PostgreSQL driver for the hosted deployment (binary wheel, no libpq install).
 psycopg[binary]>=3.2.0

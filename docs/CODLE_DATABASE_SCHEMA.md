@@ -14,8 +14,9 @@ The schema was applied by `backend/test_postgres_backend.py` to a throwaway
 local PostgreSQL server, including a non-owner role that reads zero rows and
 cannot insert. It has **not** been applied to a hosted Supabase project.
 
-The older eight-file Supabase-Auth schema is not used. It is kept for reference
-in `docs/legacy/supabase-auth-schema/`; do not apply it to the Codle database.
+The older eight-file Supabase-Auth schema is not used and was removed from the
+tree (see `docs/legacy/supabase-auth-schema/README.md`). Do not apply it to the
+Codle database.
 
 ## Current local implementation: SQLite
 

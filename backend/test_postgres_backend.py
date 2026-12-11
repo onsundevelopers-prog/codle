@@ -60,6 +60,15 @@ for table in (
     assert table in snapshot["tables"], (table, snapshot)
 print(f"PASS schema created ({len(snapshot['tables'])} tables, no duplicate DDL)")
 
+# The version gate must skip the whole DDL list on later process starts.
+with db.connection() as conn:
+    assert store._schema_is_current(conn) is True  # noqa: SLF001 - test hook
+    versions = conn.execute(
+        "SELECT version FROM schema_migrations ORDER BY version"
+    ).fetchall()
+assert len(versions) == 1, versions
+print("PASS schema version gate records one version")
+
 user = store.upsert_user(
     "github:1", email="a@example.invalid", name="A", github_login="a"
 )

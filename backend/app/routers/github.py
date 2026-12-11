@@ -13,7 +13,7 @@ from app import github, store
 from app.auth.service import create_access_token
 from app.config import settings
 from app.models import AuthResponse, GitHubScanRequest, UserProfile
-from app.rate_limit import check_github_scan_limits, client_ip
+from app.rate_limit import check_device_limits, check_github_scan_limits, client_ip
 from app.routers.auth import get_current_user
 
 router = APIRouter(prefix="/github", tags=["github"])
@@ -24,27 +24,6 @@ _CALLBACK_PATH = "/api/v1/github/callback"
 def _github_error(exc: github.GitHubError) -> HTTPException:
     headers = {"Retry-After": str(exc.retry_after)} if exc.retry_after else None
     return HTTPException(status_code=exc.status_code, detail=exc.detail, headers=headers)
-
-
-# Per-instance limits for the two unauthenticated GitHub endpoints. They stop a
-# script from minting device codes or hammering GitHub's token endpoint.
-_local_hits: dict[str, list[float]] = {}
-
-
-def _check_local_limit(
-    bucket: str, key: str, *, limit: int, window: float, detail: str
-) -> None:
-    now = time.monotonic()
-    name = f"{bucket}:{key}"
-    hits = [t for t in _local_hits.get(name, []) if now - t < window]
-    if len(hits) >= limit:
-        raise HTTPException(
-            status_code=429, detail=detail, headers={"Retry-After": "60"}
-        )
-    hits.append(now)
-    if len(_local_hits) > 5000:
-        _local_hits.clear()
-    _local_hits[name] = hits
 
 
 def _allowed_origins() -> set[str]:
@@ -129,11 +108,11 @@ async def oauth_callback(
 async def device_start(request: Request) -> dict:
     """Return a short code for github.com/login/device. No redirect back to
     this app, so a private preview host cannot answer a 403."""
-    _check_local_limit(
+    check_device_limits(
         "device-start",
         client_ip(request),
         limit=30,
-        window=600,
+        window_seconds=600,
         detail="Too many GitHub sign-in attempts. Wait a few minutes and try again.",
     )
     try:
@@ -148,11 +127,11 @@ async def device_poll(
 ) -> dict:
     # Key the poll cap by device code, not by IP: behind Vercel every request
     # can share one proxy address, and a per-IP cap would block real users.
-    _check_local_limit(
+    check_device_limits(
         "device-poll",
         device_code,
         limit=300,
-        window=600,
+        window_seconds=600,
         detail="Too many GitHub sign-in polls. Wait a minute and try again.",
     )
     now = time.monotonic()

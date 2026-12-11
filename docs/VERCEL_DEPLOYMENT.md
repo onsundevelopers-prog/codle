@@ -139,7 +139,9 @@ dev default, when `CODLE_CORS_ORIGINS` is empty or contains `*`, and when
 
    Run it from `backend/` so the `app` package is importable. Every statement is
    idempotent, so a second run is safe. The API also applies the same schema on
-   its first database use, so this step is a convenience, not a requirement.
+   its first database use for each schema version, so this step is a
+   convenience, not a requirement. Bump `SCHEMA_VERSION` in
+   `backend/app/schema_postgres.py` when you change the DDL.
 
 5. Verify that Row Level Security is on and that no policy exists. The backend
    connects as the table owner and bypasses RLS. The public API keys must not
@@ -212,7 +214,7 @@ Run each check against the deployed domain:
 ```bash
 # 1. The API is alive.
 curl -s https://codle.vercel.app/health
-# expect: {"status":"ok","service":"codle"}
+# expect: {"status":"ok","service":"codle","database":"ok"}
 
 # 2. Public provider status answers. This proves the function reached the app.
 curl -s -o /dev/null -w "%{http_code}\n" https://codle.vercel.app/api/v1/ai/providers
