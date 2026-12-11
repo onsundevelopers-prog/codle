@@ -77,6 +77,17 @@ assert body["sign_in_ready"] is False, body
 assert any("does not answer" in issue for issue in body["issues"]), body
 print("PASS database outage is reported with HTTP 200")
 
+# On a host without a PostgreSQL URL there is no database, not a dead SQLite.
+os.environ["VERCEL"] = "1"
+try:
+    body = fetch()
+finally:
+    os.environ.pop("VERCEL")
+assert body["database"]["configured"] is False, body
+assert body["database"]["kind"] == "none", body
+assert any("CODLE_DATABASE_URL is not set" in issue for issue in body["issues"]), body
+print("PASS hosted deployment without a database URL says it is not set")
+
 # A weak secret blocks sign-in.
 settings.secret_key = "short"
 body = fetch()

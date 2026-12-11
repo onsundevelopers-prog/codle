@@ -7,6 +7,8 @@ A broken deployment should explain itself here and on the login page.
 
 from __future__ import annotations
 
+import os
+
 from fastapi import APIRouter
 
 from app import db, store
@@ -27,7 +29,12 @@ def _secret_key_ok() -> bool:
 @router.get("")
 async def status() -> dict:
     """Report what is configured and what still blocks sign-in."""
-    database_configured = db.is_postgres() or bool(settings.db_path)
+    # A local SQLite file counts only off a host: a serverless function cannot
+    # keep one, so a hosted deployment without a PostgreSQL URL has no database
+    # at all, and the issue must say "not set" instead of "does not answer".
+    hosted = settings.is_production or bool(os.environ.get("VERCEL"))
+    postgres = db.is_postgres()
+    database_configured = postgres or not hosted
     try:
         store.ping()
         database_reachable = True
@@ -69,7 +76,7 @@ async def status() -> dict:
         "database": {
             "configured": database_configured,
             "reachable": database_reachable,
-            "kind": db.database_label(),
+            "kind": db.database_label() if database_configured else "none",
         },
         "session": {"secret_key_ok": secret_ok},
         "github": {"configured": github_configured},
