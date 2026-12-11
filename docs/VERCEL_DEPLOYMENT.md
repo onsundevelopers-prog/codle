@@ -28,6 +28,30 @@ Requests flow like this:
 3. The browser calls the API on the same origin at `/api/v1`. There is no
    second host and no `localhost` value in the production bundle.
 
+### No service bindings
+
+Codle declares no `services[].bindings`, because no service calls another
+service.
+
+- The browser calls `/api/v1` on the public domain. Vercel routes that path to
+  `backend` with the top-level rewrite. A browser cannot use an internal
+  service URL, and a binding is injected only into a function at runtime.
+- The `web` service is a static Vite build. It has no server code that could
+  read a binding, and a binding is not available at build time.
+- The API never calls the `web` service. After sign-in it sends the browser to
+  `CODLE_WEB_URL`, which is the public domain.
+- The CLI, extension and desktop app run on the user's machine and use the
+  public API URL, so they cannot use an internal service URL either.
+
+Add a binding only when server code later needs to call another service, and
+declare it on the calling service:
+
+```json
+"bindings": [
+  { "type": "service", "service": "backend", "format": "url", "env": "CODLE_BACKEND_URL" }
+]
+```
+
 Vercel Services is in Beta on all plans. The Python runtime is generally
 available. If Services is not available on your account, use two Vercel
 projects instead: one for `backend/` (FastAPI) and one for `web/` (Vite), and
