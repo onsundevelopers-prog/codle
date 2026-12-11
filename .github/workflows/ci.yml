@@ -34,6 +34,30 @@ jobs:
           CODLE_DB_PATH: ${{ runner.temp }}/codle-github.db
         run: python test_github_backend.py
 
+  postgres:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: python -m pip install --upgrade pip
+      - run: python -m pip install -r backend/requirements.txt pgserver
+      - name: PostgreSQL store, ownership and RLS
+        working-directory: backend
+        env:
+          CODLE_ENV: development
+          CODLE_SECRET_KEY: ci-secret-not-production-for-postgres-tests
+        run: python test_postgres_backend.py
+      - name: Production boot contract
+        working-directory: backend
+        env:
+          CODLE_ENV: development
+          CODLE_SECRET_KEY: ci-secret-not-production-for-postgres-tests
+        run: python test_production_boot.py
+
   extension:
     runs-on: ubuntu-latest
     steps:

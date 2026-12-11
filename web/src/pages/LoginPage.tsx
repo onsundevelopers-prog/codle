@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { BrandMark } from "@/components/Brand";
-import { API_URL, saveToken } from "@/lib/api";
+import { API_URL, readToken, saveToken } from "@/lib/api";
 
 type Device = {
   device_code: string;
@@ -17,6 +17,11 @@ export function LoginPage() {
   const [starting, setStarting] = useState(false);
   const [device, setDevice] = useState<Device | null>(null);
   const stopped = useRef(false);
+
+  // A live session should not see the sign-in screen again.
+  useEffect(() => {
+    if (readToken()) navigate("/dashboard", { replace: true });
+  }, [navigate]);
 
   async function startRedirect() {
     const origin = encodeURIComponent(window.location.origin);
@@ -143,6 +148,7 @@ export function LoginPage() {
             </a>
             <p className="mt-3 text-xs leading-relaxed text-neutral-500">
               This page waits for the approval. It updates by itself, so do not close it.
+              {device.expires_in ? ` The code expires in about ${Math.max(1, Math.round(device.expires_in / 60))} minutes.` : ""}
             </p>
             <button
               type="button"
@@ -169,8 +175,8 @@ export function LoginPage() {
           </p>
         )}
         <p className="mt-6 border-t border-white/[0.08] pt-4 text-xs leading-relaxed text-neutral-500">
-          The code flow needs "Device flow" enabled in the GitHub OAuth app settings. If it is off,
-          Codle uses the redirect flow, and the OAuth app callback URL must match this backend.
+          Approval happens on GitHub. Codle never sees your GitHub password and never stores the
+          GitHub token in this browser.
         </p>
       </main>
     </div>

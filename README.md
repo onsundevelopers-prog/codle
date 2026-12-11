@@ -2,16 +2,16 @@
 
 Local-first code review and safe repair, in development.
 
-Codle scans a project folder you choose, shows rule-backed findings and prepares precise patches for your review. The deterministic analysis works without AI. AI explanations are optional and use a customer-owned xAI key.
+Codle scans a project folder you choose, shows rule-backed findings and prepares precise patches for your review. The deterministic analysis works without AI. AI explanations are optional and use the user's own Gemini or OpenAI key, a server key, or a local model.
 
-**Production verdict: NOT READY.** A local backend, real public-repository scans, SQL schema scans and a working web shell exist. Full GitHub consent, a hosted database, billing and a signed installer are not active. See [Final readiness](docs/CODLE_FINAL_READINESS_REPORT.md).
+**Hosted status: not deployed.** The API, the web app, GitHub sign-in, a PostgreSQL schema and a Vercel configuration exist and pass local checks. No Vercel deployment has been verified, and the schema has not been applied to a real Supabase project. See [Vercel deployment](docs/VERCEL_DEPLOYMENT.md) for the exact steps and the list of unverified items.
 
 ## Structure
 
 ```
 codle/
-├── backend/                  FastAPI analysis API
-├── packages/codle-core/      Shared scan, repair, extension and xAI client code
+├── backend/                  FastAPI analysis API and PostgreSQL migrations
+├── packages/codle-core/      Shared scan, repair, extension and AI client code
 ├── cli/                      codle-cli source package
 ├── desktop/                  Electron desktop development build
 ├── web/                      Honest development-status website
@@ -23,7 +23,7 @@ codle/
 
 - Local project scanning through the backend.
 - Findings with file, line, severity and rule reference.
-- SQLite persistence for users, scans, findings and SQL schemas, with owner isolation.
+- PostgreSQL persistence for users, scans, findings and SQL schemas, with owner isolation and RLS turned on. SQLite stays available for local development.
 - GitHub OAuth start/callback, encrypted connection storage, disconnect, authorized repository listing and real public-repository scans through the GitHub API or source archive.
 - SQL migration scanning for tables, columns, primary keys, foreign keys, indexes and relationships, plus table search.
 - Web `/login`, `/auth/callback` and `/dashboard` routes for GitHub sign-in, repository scanning, findings and schema search.
@@ -34,16 +34,20 @@ codle/
 - Backup, atomic write, syntax verification and restore on failure.
 - VS Code-compatible extension manifest discovery.
 - CLI commands for scan, findings, repair, explain, extensions, status and config.
+- Local AI through an OpenAI-compatible loopback server (Ollama), plus per-user
+  API keys. Rules and repairs still work with no AI provider.
+- PostgreSQL schema with RLS and indexes in `backend/app/schema_postgres.py`,
+  applied by the API on first use.
 - Desktop onboarding, findings, repair preview, extension list and BYOK settings.
 
 ## What is blocked
 
-- Supabase schema, auth and RLS: the project in settings is a stock/classroom app, not Codle. No correct Codle database is available.
-- Full GitHub OAuth callback and private-repository access: start URL and state validation work; no user consent or GitHub App installation was available.
-- Full GitHub consent callback and private-repository access: the web sign-in and dashboard routes exist, but no real user callback was completed.
-- Live PostgreSQL/Supabase schema inspection: SQL migration parsing exists; no live database connection was tested.
+- Hosted database: the PostgreSQL path and RLS were tested on a local PostgreSQL server (`backend/test_postgres_backend.py`). No real Codle Supabase project exists in this workspace, so no hosted database is connected.
+- Vercel deployment: `vercel.json` is written but no deployment was made and verified from this workspace.
+- Full GitHub approval by a real user: the device and redirect flows exist and were tested up to the approval step, but no approval was completed in this workspace.
+- Live PostgreSQL schema inspection of a user database: SQL migration parsing exists; no user database connection was tested.
 - VS Code extension runtime test: no VS Code extension host is installed; only TypeScript compilation was run.
-- Live Grok request: no `XAI_API_KEY`.
+- Live paid AI request: no Gemini, OpenAI or xAI key. A local model works without a key; a stub-server test proves the code path.
 - Signed Windows installer, macOS package and auto-update.
 - npm publication of `codle-cli`.
 - Hosted sign-up, payments and multi-user Supabase isolation.
@@ -58,6 +62,9 @@ python -m venv .venv
 .venv/bin/pip install -r requirements.txt
 .venv/bin/uvicorn app.main:app --port 8000
 ```
+
+The backend uses SQLite at `data/codle.db` when `CODLE_DATABASE_URL` is empty.
+Set `CODLE_DATABASE_URL` to use PostgreSQL. Production requires it.
 
 On Windows, use `.venv\Scripts\activate` and the matching Python command.
 
@@ -97,6 +104,7 @@ The Electron window needs an Electron binary and a display. See [Desktop archite
 
 ## Documentation
 
+- [Vercel deployment](docs/VERCEL_DEPLOYMENT.md)
 - [Current state audit](docs/CODLE_CURRENT_STATE_AUDIT.md)
 - [Product architecture](docs/CODLE_PRODUCT_ARCHITECTURE.md)
 - [Security model](docs/CODLE_SECURITY_MODEL.md)
@@ -110,7 +118,6 @@ The Electron window needs an Electron binary and a display. See [Desktop archite
 - [Credentials required](docs/CODLE_CREDENTIALS_REQUIRED.md)
 - [Final readiness report](docs/CODLE_FINAL_READINESS_REPORT.md)
 - [Build status](docs/BUILD-STATUS.md)
-- [Supabase architecture](docs/SUPABASE-ARCHITECTURE.md)
 - [BYOK architecture](docs/BYOK-ARCHITECTURE.md)
 - [Desktop architecture](docs/DESKTOP-ARCHITECTURE.md)
 - [GitHub integration](docs/GITHUB-INTEGRATION.md)

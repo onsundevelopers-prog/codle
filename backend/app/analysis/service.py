@@ -6,6 +6,7 @@ import re
 import time
 from datetime import UTC, datetime
 
+from app.ai_provider import AIConfig
 from app.analysis.ai import run_ai_analysis
 from app.analysis.decision import enrich
 from app.analysis.rules import run_rules
@@ -18,10 +19,11 @@ _CACHE_MAX_ENTRIES = 128
 _cache: dict[str, tuple[float, AnalyzeResponse]] = {}
 
 
-def _cache_key(request: AnalyzeRequest, use_ai: bool) -> str:
+def _cache_key(request: AnalyzeRequest, use_ai: bool, ai: AIConfig | None) -> str:
     digest = hashlib.sha256(request.content.encode("utf-8", "replace")).hexdigest()
     focus = ",".join(map(str, sorted(request.focus_lines or [])))
-    return f"{request.language}:{use_ai}:{focus}:{digest}"
+    provider = ai.cache_tag if use_ai and ai else "none"
+    return f"{request.language}:{use_ai}:{provider}:{focus}:{digest}"
 
 
 def _cache_get(key: str) -> AnalyzeResponse | None:
@@ -73,8 +75,12 @@ def _merge_issues(rule_issues: list[CodeIssue], ai_issues: list[CodeIssue]) -> l
     return merged
 
 
-async def analyze_code(request: AnalyzeRequest, use_ai: bool = True) -> AnalyzeResponse:
-    key = _cache_key(request, use_ai)
+async def analyze_code(
+    request: AnalyzeRequest,
+    use_ai: bool = True,
+    ai: AIConfig | None = None,
+) -> AnalyzeResponse:
+    key = _cache_key(request, use_ai, ai)
     cached = _cache_get(key)
     if cached is not None:
         return cached
@@ -89,6 +95,7 @@ async def analyze_code(request: AnalyzeRequest, use_ai: bool = True) -> AnalyzeR
             request.language,
             request.file_path,
             focus_lines=request.focus_lines,
+            ai=ai,
         )
         rule_issues, ai_issues = await asyncio.gather(rules_task, ai_task)
     else:

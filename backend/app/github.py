@@ -7,6 +7,7 @@ import hashlib
 import io
 import secrets
 import tarfile
+import time
 import uuid
 from typing import Any
 from urllib.parse import quote, urlencode, urlparse
@@ -23,8 +24,13 @@ from app.models import AnalyzeRequest
 GITHUB_API = "https://api.github.com"
 GITHUB_AUTHORIZE = "https://github.com/login/oauth/authorize"
 GITHUB_TOKEN = "https://github.com/login/oauth/access_token"
-MAX_FILES = 40
-MAX_FILE_BYTES = 150_000
+# One scan must finish inside a Vercel function (300 s on Hobby). The budgets
+# below leave headroom for the remaining HTTP round trips and the response.
+MAX_FILES = 300
+MAX_FILE_BYTES = 512_000
+MAX_TOTAL_BYTES = 12_000_000
+MAX_ARCHIVE_BYTES = 60_000_000
+SCAN_DEADLINE_SECONDS = 240.0
 
 _LANGUAGES = {
     ".py": "python",
@@ -53,10 +59,11 @@ _LANGUAGES = {
 
 
 class GitHubError(Exception):
-    def __init__(self, status_code: int, detail: str):
+    def __init__(self, status_code: int, detail: str, retry_after: int | None = None):
         super().__init__(detail)
         self.status_code = status_code
         self.detail = detail
+        self.retry_after = retry_after
 
 
 def _fernet() -> Fernet:
@@ -88,19 +95,56 @@ def _headers(token: str | None) -> dict[str, str]:
     return headers
 
 
-def _raise_for_github(response: httpx.Response, action: str) -> None:
-    if response.status_code == 401:
-        raise GitHubError(401, "GitHub rejected the authorization. Connect GitHub again.")
+def _retry_after_seconds(headers: httpx.Headers) -> int | None:
+    """Seconds a client should wait, from GitHub rate-limit headers."""
+    retry_after = headers.get("retry-after")
+    if retry_after:
+        try:
+            return max(1, int(float(retry_after)))
+        except ValueError:
+            pass
+    reset = headers.get("x-ratelimit-reset")
+    if reset:
+        try:
+            return max(1, int(float(reset) - time.time()))
+        except ValueError:
+            pass
+    return None
+
+
+def _error_for_response(response: httpx.Response, action: str) -> GitHubError:
+    """Map a GitHub response to a safe error. The raw body is never returned:
+    it can echo a token or private repository data."""
+    status = response.status_code
     remaining = response.headers.get("x-ratelimit-remaining")
-    if response.status_code == 429 or (response.status_code == 403 and remaining == "0"):
-        reset = response.headers.get("x-ratelimit-reset", "")
-        suffix = f" Reset at Unix time {reset}." if reset else ""
-        raise GitHubError(429, f"GitHub rate limit reached while {action}.{suffix}")
-    if response.status_code == 404:
-        raise GitHubError(404, f"GitHub could not find the repository or {action}.")
+    if status == 429 or (status == 403 and remaining == "0"):
+        wait = _retry_after_seconds(response.headers) or 60
+        return GitHubError(
+            429,
+            f"GitHub rate limit reached while {action}. Try again in {wait} seconds.",
+            retry_after=wait,
+        )
+    if status == 403:
+        return GitHubError(
+            403,
+            f"GitHub refused {action}. The GitHub account may not have access to this repository.",
+        )
+    if status == 401:
+        return GitHubError(401, "GitHub rejected the authorization. Connect GitHub again.")
+    if status == 404:
+        return GitHubError(404, f"GitHub could not find the repository or {action}.")
+    if status == 422:
+        return GitHubError(422, f"GitHub could not accept the {action} request.")
+    if status >= 500:
+        return GitHubError(502, f"GitHub was unavailable while {action}. Try again later.")
+    if status >= 400:
+        return GitHubError(502, f"GitHub returned HTTP {status} while {action}.")
+    return GitHubError(502, f"GitHub request failed while {action}.")
+
+
+def _raise_for_github(response: httpx.Response, action: str) -> None:
     if response.status_code >= 400:
-        text = response.text[:200].replace("\n", " ")
-        raise GitHubError(502, f"GitHub returned HTTP {response.status_code} while {action}: {text}")
+        raise _error_for_response(response, action)
 
 
 async def _get_json(path: str, token: str | None) -> Any:
@@ -228,14 +272,54 @@ async def sign_in_with_token(token: str, scope: str = "") -> tuple[str, dict[str
         picture=user["avatar_url"],
         github_login=user["login"],
     )
+    granted = (scope or "").strip()
+    existing = store.get_github_connection(user_id)
+    if not granted and existing:
+        # A token response without a scope field must not erase the scopes we
+        # already know, or a later private-repo check would be wrong.
+        granted = existing.get("scopes") or ""
     store.save_github_connection(
         user_id,
         github_id=user["id"],
         login=user["login"],
         token_encrypted=encrypt_token(token),
-        scopes=scope,
+        scopes=granted,
     )
     return user_id, user
+
+
+async def revoke_token(token: str) -> bool:
+    """Best-effort revoke of a GitHub OAuth token for this app.
+
+    The caller has already removed the stored grant. A failure here is not
+    reported as a failure to the user, and the token is never logged.
+    """
+    if not settings.github_client_id or not settings.github_client_secret:
+        return False
+    url = f"{GITHUB_API}/applications/{quote(settings.github_client_id, safe='')}/token"
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            response = await client.request(
+                "DELETE",
+                url,
+                auth=(settings.github_client_id, settings.github_client_secret),
+                json={"access_token": token},
+                headers={"Accept": "application/vnd.github+json", "User-Agent": "Codle/0.1"},
+            )
+        return response.status_code == 204
+    except Exception:
+        return False
+
+
+def stored_scopes(user_id: str) -> set[str]:
+    connection = store.get_github_connection(user_id)
+    raw = (connection or {}).get("scopes") or ""
+    return {part.strip() for part in str(raw).replace("\n", ",").split(",") if part.strip()}
+
+
+def can_read_private_repos(user_id: str) -> bool:
+    scopes = stored_scopes(user_id)
+    return "repo" in scopes
 
 
 async def connect_account(code: str, redirect_uri: str | None = None) -> tuple[str, dict[str, Any]]:
@@ -253,9 +337,11 @@ def resolve_origin(value: str | None, allowed: set[str], *, is_production: bool)
     origin = normalize_origin(value)
     if not origin:
         return None
-    if origin in allowed:
+    allowed_origins = {o for o in (normalize_origin(a) for a in allowed) if o}
+    if origin in allowed_origins:
         return origin
     if not is_production:
+        # Local preview hosts only. A deployed build never accepts these.
         host = (urlparse(origin).hostname or "").lower()
         if host in {"localhost", "127.0.0.1", "::1"} or host.endswith(PREVIEW_SUFFIXES):
             return origin
@@ -263,11 +349,15 @@ def resolve_origin(value: str | None, allowed: set[str], *, is_production: bool)
 
 
 def normalize_origin(value: str | None) -> str | None:
-    """Accept only a bare http(s) origin such as https://host.example."""
+    """Accept only a bare http(s) origin such as https://host.example.
+
+    The host is lowercased and a default port is dropped, so an allowlist check
+    cannot be bypassed with case or an explicit :443.
+    """
     if not value:
         return None
     value = value.strip()
-    if len(value) > 200:
+    if len(value) > 200 or "\\" in value or "@" in value:
         return None
     try:
         parsed = urlparse(value)
@@ -275,9 +365,22 @@ def normalize_origin(value: str | None) -> str | None:
         return None
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
         return None
+    if parsed.username or parsed.password:
+        return None
     if parsed.path not in {"", "/"} or parsed.params or parsed.query or parsed.fragment:
         return None
-    return f"{parsed.scheme}://{parsed.netloc}"
+    host = (parsed.hostname or "").lower()
+    if not host:
+        return None
+    try:
+        port = parsed.port
+    except ValueError:
+        return None
+    default_port = 443 if parsed.scheme == "https" else 80
+    netloc = host if port in (None, default_port) else f"{host}:{port}"
+    if ":" in host and port not in (None, default_port):
+        netloc = f"[{host}]:{port}"
+    return f"{parsed.scheme}://{netloc}"
 
 
 def new_state(origin: str | None = None) -> str:
@@ -387,6 +490,40 @@ async def _analyze_source(
         return False
 
 
+async def _download_archive(
+    url: str, headers: dict[str, str], deadline: float
+) -> tuple[bytes | None, str | None]:
+    """Download a source archive with a hard byte cap.
+
+    A tarball of a large repository is not something a serverless function can
+    hold safely, so the download stops at MAX_ARCHIVE_BYTES and the scan is
+    refused instead of reading a partial archive.
+    """
+    buffer = bytearray()
+    async with httpx.AsyncClient(
+        follow_redirects=True, timeout=httpx.Timeout(30, read=60)
+    ) as client:
+        async with client.stream("GET", url, headers=headers) as response:
+            if response.status_code >= 400:
+                raise _error_for_response(response, "reading the source archive")
+            length = response.headers.get("content-length", "")
+            if length.isdigit() and int(length) > MAX_ARCHIVE_BYTES:
+                return None, (
+                    f"The repository archive is larger than the "
+                    f"{MAX_ARCHIVE_BYTES // 1_000_000} MB scan limit."
+                )
+            async for chunk in response.aiter_bytes():
+                buffer.extend(chunk)
+                if len(buffer) > MAX_ARCHIVE_BYTES:
+                    return None, (
+                        f"The repository archive is larger than the "
+                        f"{MAX_ARCHIVE_BYTES // 1_000_000} MB scan limit."
+                    )
+                if time.monotonic() > deadline:
+                    return None, "The scan reached its time budget while downloading the archive."
+    return bytes(buffer), None
+
+
 async def _scan_archive(
     user_id: str,
     owner: str,
@@ -395,6 +532,7 @@ async def _scan_archive(
     token: str | None,
     scan_id: str,
     fallback_reason: str,
+    deadline: float | None = None,
 ) -> dict[str, Any]:
     """Fetch real source when the REST API quota is exhausted.
 
@@ -408,32 +546,48 @@ async def _scan_archive(
     headers = {"User-Agent": "Codle/0.1"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
+    if deadline is None:
+        deadline = time.monotonic() + SCAN_DEADLINE_SECONDS
     try:
-        async with httpx.AsyncClient(follow_redirects=True, timeout=90) as client:
-            response = await client.get(url, headers=headers)
-        if response.status_code >= 400:
+        data, limit_reason = await _download_archive(url, headers, deadline)
+        if data is None:
             raise GitHubError(
-                429,
-                f"GitHub API quota is exhausted and the source archive returned HTTP {response.status_code}.",
+                413, limit_reason or "The repository archive is too large to scan."
             )
         findings: list[dict[str, Any]] = []
         errors: list[str] = [fallback_reason]
         analyzed = 0
         skipped = 0
-        with tarfile.open(fileobj=io.BytesIO(response.content), mode="r:gz") as archive:
-            for member in archive:
-                if not member.isfile() or member.size > MAX_FILE_BYTES:
-                    skipped += 1
-                    continue
+        bytes_read = 0
+        truncated = False
+        truncation_reason: str | None = None
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
+            members = sorted(
+                (m for m in archive.getmembers() if m.isfile()), key=lambda m: m.name
+            )
+            for member in members:
                 parts = member.name.split("/", 1)
                 path = parts[1] if len(parts) == 2 else member.name
                 language = _language_for(path)
                 if not language or _skip_path(path):
+                    continue
+                if member.size > MAX_FILE_BYTES:
                     skipped += 1
                     continue
                 if analyzed >= MAX_FILES:
-                    skipped += 1
+                    truncated = True
+                    truncation_reason = truncation_reason or f"Stopped after {MAX_FILES} files."
                     continue
+                if bytes_read + member.size > MAX_TOTAL_BYTES:
+                    truncated = True
+                    truncation_reason = truncation_reason or (
+                        f"Stopped at the {MAX_TOTAL_BYTES // 1_000_000} MB source budget."
+                    )
+                    continue
+                if time.monotonic() > deadline:
+                    truncated = True
+                    truncation_reason = truncation_reason or "The scan reached its time budget."
+                    break
                 handle = archive.extractfile(member)
                 if handle is None:
                     skipped += 1
@@ -447,21 +601,25 @@ async def _scan_archive(
                 except UnicodeDecodeError:
                     skipped += 1
                     continue
+                bytes_read += len(raw)
                 if await _analyze_source(scan_id, path, language, content, findings, errors):
                     analyzed += 1
         store.add_findings(scan_id, findings)
         store.finish_scan(
             scan_id,
-            status="complete",
+            status="partial" if truncated else "complete",
             file_count=analyzed,
             finding_count=len(findings),
-            error="; ".join(errors)[:500],
+            error="; ".join(errors)[:500] if errors else None,
         )
         result = store.get_scan(user_id, scan_id)
         assert result is not None
         result["errors"] = errors
         result["skipped"] = skipped
-        result["tree_truncated"] = False
+        result["tree_truncated"] = bool(truncated)
+        result["truncated"] = bool(truncated)
+        result["truncation_reason"] = truncation_reason
+        result["bytes_read"] = bytes_read
         result["source"] = "github_archive"
         return result
     except GitHubError:
@@ -485,6 +643,21 @@ async def scan_repository(
     token = connection_token(user_id)
     branch = ref
     scan_id = store.create_scan(user_id, owner, repo, ref)
+    deadline = time.monotonic() + SCAN_DEADLINE_SECONDS
+    if token is None:
+        # An anonymous GitHub API call costs 1 of only 60 requests per hour, so
+        # a per-file scan would run out mid-way. The tarball endpoint is not
+        # part of that quota and reads the same public source in one request.
+        return await _scan_archive(
+            user_id,
+            owner,
+            repo,
+            ref,
+            None,
+            scan_id,
+            "No GitHub account is connected; scanned the public source archive.",
+            deadline,
+        )
     try:
         try:
             repo_info = await _get_json(f"/repos/{quote(owner)}/{quote(repo)}", token)
@@ -495,6 +668,14 @@ async def scan_repository(
                 token,
             )
         except GitHubError as exc:
+            if exc.status_code == 404 and not can_read_private_repos(user_id):
+                # GitHub answers 404 for a private repository the token cannot
+                # see. Say what to do instead of a generic "not found".
+                raise GitHubError(
+                    403,
+                    "Codle cannot read this repository. If it is private, reconnect "
+                    "GitHub and allow the 'repo' scope.",
+                ) from exc
             if exc.status_code == 429:
                 return await _scan_archive(
                     user_id,
@@ -504,39 +685,97 @@ async def scan_repository(
                     token,
                     scan_id,
                     "GitHub API quota was exhausted; scanned the source archive instead.",
+                    deadline,
                 )
             raise
-        entries = [
+        tree_items = tree.get("tree", []) or []
+        candidates = [
             item
-            for item in tree.get("tree", [])
+            for item in tree_items
             if item.get("type") == "blob"
-            and item.get("size", 0) <= MAX_FILE_BYTES
             and _language_for(item.get("path", ""))
             and not _skip_path(item.get("path", ""))
         ]
-        entries = entries[:MAX_FILES]
+        # Stable order makes a repeated scan reproducible.
+        candidates.sort(key=lambda item: item.get("path", ""))
+        entries: list[dict[str, Any]] = []
+        skipped = 0
+        truncated = bool(tree.get("truncated"))
+        truncation_reason: str | None = (
+            "GitHub returned a truncated file tree, so some files were not listed."
+            if truncated
+            else None
+        )
+        for item in candidates:
+            size = int(item.get("size") or 0)
+            if size > MAX_FILE_BYTES:
+                skipped += 1
+                continue
+            entries.append(item)
+        if len(entries) > MAX_FILES:
+            skipped += len(entries) - MAX_FILES
+            entries = entries[:MAX_FILES]
+            truncated = True
+            truncation_reason = truncation_reason or f"Stopped after {MAX_FILES} files."
         findings: list[dict[str, Any]] = []
         errors: list[str] = []
         analyzed = 0
+        bytes_read = 0
         for item in entries:
+            if time.monotonic() > deadline:
+                truncated = True
+                truncation_reason = truncation_reason or (
+                    "The scan reached its 240-second time budget."
+                )
+                break
             path = item["path"]
             language = _language_for(path)
             if not language:
                 continue
+            size = int(item.get("size") or 0)
+            if bytes_read + size > MAX_TOTAL_BYTES:
+                truncated = True
+                truncation_reason = truncation_reason or (
+                    f"Stopped at the {MAX_TOTAL_BYTES // 1_000_000} MB source budget."
+                )
+                break
             try:
                 content = await _fetch_blob(owner, repo, item["sha"], token)
-                if content is None:
+            except GitHubError as exc:
+                if exc.status_code == 404:
+                    skipped += 1
                     continue
-                if await _analyze_source(scan_id, path, language, content, findings, errors):
-                    analyzed += 1
-            except GitHubError:
+                if exc.status_code in {403, 429}:
+                    # Keep the findings of the files already read and report an
+                    # honest partial result instead of a failed scan.
+                    truncated = True
+                    truncation_reason = truncation_reason or exc.detail
+                    break
                 raise
             except Exception as exc:
                 errors.append(f"{path}: {type(exc).__name__}")
+                skipped += 1
+                continue
+            if content is None:
+                skipped += 1
+                continue
+            encoded = content.encode("utf-8")
+            if len(encoded) > MAX_FILE_BYTES:
+                skipped += 1
+                continue
+            if bytes_read + len(encoded) > MAX_TOTAL_BYTES:
+                truncated = True
+                truncation_reason = truncation_reason or (
+                    f"Stopped at the {MAX_TOTAL_BYTES // 1_000_000} MB source budget."
+                )
+                break
+            bytes_read += len(encoded)
+            if await _analyze_source(scan_id, path, language, content, findings, errors):
+                analyzed += 1
         store.add_findings(scan_id, findings)
         store.finish_scan(
             scan_id,
-            status="complete",
+            status="partial" if truncated else "complete",
             file_count=analyzed,
             finding_count=len(findings),
             error="; ".join(errors)[:500] if errors else None,
@@ -544,8 +783,11 @@ async def scan_repository(
         result = store.get_scan(user_id, scan_id)
         assert result is not None
         result["errors"] = errors
-        result["skipped"] = max(0, len(tree.get("tree", [])) - len(entries))
-        result["tree_truncated"] = bool(tree.get("truncated"))
+        result["skipped"] = skipped
+        result["tree_truncated"] = bool(truncated)
+        result["truncated"] = bool(truncated)
+        result["truncation_reason"] = truncation_reason
+        result["bytes_read"] = bytes_read
         result["source"] = "github_api"
         return result
     except Exception as exc:

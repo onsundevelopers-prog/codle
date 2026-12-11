@@ -12,10 +12,10 @@ class Severity(str, Enum):
 
 
 class AnalyzeRequest(BaseModel):
-    file_path: str
-    language: str
-    content: str
-    project_root: str | None = None
+    file_path: str = Field(max_length=500)
+    language: str = Field(max_length=40)
+    content: str = Field(max_length=2_000_000)
+    project_root: str | None = Field(default=None, max_length=500)
     # 1-based line numbers the user recently edited / is viewing — AI prioritizes these
     focus_lines: list[int] | None = None
 
@@ -47,8 +47,8 @@ class AnalyzeResponse(BaseModel):
 
 
 class VerifyRequest(BaseModel):
-    language: str
-    content: str
+    language: str = Field(max_length=40)
+    content: str = Field(max_length=2_000_000)
 
 
 class VerifyResponse(BaseModel):
@@ -57,8 +57,8 @@ class VerifyResponse(BaseModel):
 
 
 class RepairRequest(BaseModel):
-    language: str
-    content: str
+    language: str = Field(max_length=40)
+    content: str = Field(max_length=2_000_000)
     line: int = Field(ge=1)
     end_line: int | None = None
     title: str = ""
@@ -83,12 +83,19 @@ class SchemaScanRequest(BaseModel):
     owner: str = ""
     repo: str = ""
     ref: str | None = None
-    sql: str | None = None
+    sql: str | None = Field(default=None, max_length=2_000_000)
 
 
 class SchemaFindRequest(BaseModel):
     query: str = Field(min_length=2, max_length=200)
     scan_id: str | None = None
+
+
+class AISettingsRequest(BaseModel):
+    provider: str = Field(pattern="^(gemini|openai|local)$")
+    model: str = Field(default="", max_length=120)
+    base_url: str = Field(default="", max_length=300)
+    api_key: str | None = Field(default=None, max_length=500)
 
 
 class ProfileUpdate(BaseModel):

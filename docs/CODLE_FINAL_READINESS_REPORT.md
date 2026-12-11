@@ -7,6 +7,40 @@
 This report records the real state after the latest implementation pass. It does
 not treat a compile as proof that a user flow works.
 
+## Second pass: database scripts, local AI and own keys
+
+Added since the first pass:
+
+- Supabase-Auth migrations `001`–`008`, seed, two-user RLS test and a local
+  PostgreSQL harness (now kept only in `docs/legacy/supabase-auth-schema/`).
+  Applied to a throwaway PostgreSQL: 18 tables, RLS on all 18, 37 policies.
+  **Superseded:** the product now uses `backend/app/schema_postgres.py`, one
+  identity source (GitHub OAuth) and RLS deny-all. See
+  `docs/VERCEL_DEPLOYMENT.md`.
+- Local AI: an OpenAI-compatible loopback provider (Ollama by default), provider
+  detection, model discovery and graceful fallback to rule findings.
+- Bring your own key: encrypted per-user provider settings, test endpoint and a
+  dashboard card. Settings are isolated per user.
+- Fixed: the old trading-simulator tables are not used. The new SQL uses a
+  separate `public` schema owned by `auth.users`; nothing old is dropped.
+
+Verified in this pass:
+
+```text
+backend compile=0
+local AI test: 16/16 checks pass (real loopback OpenAI-compatible server)
+analyze with local model: AI finding returned with no API key
+BYOK save/read/remove: PASS; settings isolated between two users
+remote local-AI URL rejected: PASS
+github backend test=0
+schema backend test=0
+web typecheck=0, lint=0, build=0
+Supabase harness: 8 migrations, 18 tables, RLS on all, two-user test PASSED
+```
+
+Still blocked: no Codle Supabase project, no real OAuth consent, no VS Code
+host, no Ollama install, no paid AI key, no Vercel deployment, no billing.
+
 ## 20 acceptance criteria
 
 | # | Criterion | Status | Evidence or blocker |

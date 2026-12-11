@@ -1,64 +1,38 @@
-"""Small SQLite persistence layer for the local Codle backend.
+"""Persistence for users, GitHub grants, scans, findings and AI settings.
 
-The hosted production database is not available in this workspace. SQLite keeps
-users, GitHub connections, scans and findings real and durable for local and
-single-node deployments without adding a service or dependency.
+PostgreSQL is used in production (``CODLE_DATABASE_URL``) and SQLite for local
+development and tests (``CODLE_DB_PATH``). Both use the same table shapes. The
+SQL below stays in the SQLite dialect; ``app.db`` adapts placeholders.
 """
 
 from __future__ import annotations
 
 import json
-import os
-import sqlite3
 import threading
 import uuid
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import Any
 
-from app.config import settings
+from app import db
 from app.models import UserProfile
+from app.schema_postgres import STATEMENTS as POSTGRES_SCHEMA
 
 _lock = threading.Lock()
-_initialized_paths: set[str] = set()
+_schema_ready = False
 
 
 def _now() -> str:
     return datetime.now(UTC).isoformat()
 
 
-def db_path() -> Path:
-    raw = os.getenv("CODLE_DB_PATH") or settings.db_path
-    path = Path(raw)
-    if not path.is_absolute():
-        path = Path(__file__).resolve().parent.parent / path
-    return path
+def db_path():
+    """Where the local SQLite file lives (development and tests only)."""
+    return db.sqlite_path()
 
 
-@contextmanager
-def connection():
-    path = db_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with _lock:
-        if str(path) not in _initialized_paths:
-            _initialize(path)
-            _initialized_paths.add(str(path))
-    conn = sqlite3.connect(path)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
-    try:
-        yield conn
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
-    finally:
-        conn.close()
-
-
-def _initialize(path: Path) -> None:
-    schema = """
+def _sqlite_schema() -> str:
+    return """
     CREATE TABLE IF NOT EXISTS users (
         id TEXT PRIMARY KEY,
         email TEXT NOT NULL DEFAULT '',
@@ -151,23 +125,59 @@ def _initialize(path: Path) -> None:
         to_column TEXT NOT NULL,
         constraint_name TEXT NOT NULL DEFAULT ''
     );
+    CREATE TABLE IF NOT EXISTS ai_settings (
+        user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        provider TEXT NOT NULL,
+        model TEXT NOT NULL DEFAULT '',
+        base_url TEXT NOT NULL DEFAULT '',
+        key_encrypted TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
     CREATE INDEX IF NOT EXISTS idx_schema_scans_user
         ON schema_scans(user_id, started_at DESC);
     CREATE INDEX IF NOT EXISTS idx_schema_tables_scan
         ON schema_tables(scan_id, schema_name, table_name);
     """
-    with sqlite3.connect(path) as conn:
-        conn.executescript(schema)
-        # Backfill the origin column for databases created before it existed.
-        try:
-            conn.execute("ALTER TABLE oauth_states ADD COLUMN origin TEXT")
-        except sqlite3.OperationalError:
-            pass
+
+
+def _ensure_schema(conn: db.Connection) -> None:
+    """Create the tables once per process. Every statement is idempotent."""
+    global _schema_ready
+    if _schema_ready:
+        return
+    with _lock:
+        if _schema_ready:
+            return
+        if db.is_postgres():
+            for statement in POSTGRES_SCHEMA:
+                conn.execute(statement)
+        else:
+            conn.executescript(_sqlite_schema())
+            # Backfill the origin column for files created before it existed.
+            try:
+                conn.execute("ALTER TABLE oauth_states ADD COLUMN origin TEXT")
+            except Exception:
+                pass
+        _schema_ready = True
+
+
+@contextmanager
+def connection():
+    with db.connection() as conn:
+        _ensure_schema(conn)
+        yield conn
 
 
 def initialize() -> None:
     with connection():
         pass
+
+
+def ping() -> None:
+    """Cheap liveness query for the health endpoint."""
+    with connection() as conn:
+        conn.execute("SELECT 1").fetchone()
 
 
 def upsert_user(
@@ -219,7 +229,7 @@ def delete_user(user_id: str) -> bool:
         return cursor.rowcount > 0
 
 
-def _user_profile(row: sqlite3.Row) -> UserProfile:
+def _user_profile(row: Any) -> UserProfile:
     return UserProfile(
         id=row["id"],
         email=row["email"],
@@ -227,6 +237,44 @@ def _user_profile(row: sqlite3.Row) -> UserProfile:
         picture=row["picture"],
         plan=row["plan"],
     )
+
+
+def get_ai_settings(user_id: str) -> dict[str, Any] | None:
+    with connection() as conn:
+        row = conn.execute("SELECT * FROM ai_settings WHERE user_id = ?", (user_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def save_ai_settings(
+    user_id: str,
+    *,
+    provider: str,
+    model: str,
+    base_url: str,
+    key_encrypted: str,
+) -> None:
+    now = _now()
+    with connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO ai_settings
+                (user_id, provider, model, base_url, key_encrypted, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(user_id) DO UPDATE SET
+                provider = excluded.provider,
+                model = excluded.model,
+                base_url = excluded.base_url,
+                key_encrypted = excluded.key_encrypted,
+                updated_at = excluded.updated_at
+            """,
+            (user_id, provider, model, base_url, key_encrypted, now, now),
+        )
+
+
+def delete_ai_settings(user_id: str) -> bool:
+    with connection() as conn:
+        cursor = conn.execute("DELETE FROM ai_settings WHERE user_id = ?", (user_id,))
+        return cursor.rowcount > 0
 
 
 def delete_github_connection(user_id: str) -> bool:
@@ -551,20 +599,26 @@ def latest_schema_scan_id(user_id: str) -> str | None:
 
 
 def diagnostic_snapshot() -> dict[str, Any]:
-    """Non-secret database summary for health/debug endpoints."""
+    """Non-secret database summary for debugging. Never returns a URL or key."""
     with connection() as conn:
-        tables = [
-            r["name"]
-            for r in conn.execute(
+        if db.is_postgres():
+            rows = conn.execute(
+                "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename"
+            ).fetchall()
+            tables = [r["tablename"] for r in rows]
+        else:
+            rows = conn.execute(
                 "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"
             ).fetchall()
-        ]
-        counts = {
-            table: conn.execute(f'SELECT COUNT(*) AS n FROM "{table}"').fetchone()["n"]
-            for table in tables
-            if not table.startswith("sqlite_")
-        }
-    return {"path": str(db_path()), "tables": counts}
+            tables = [r["name"] for r in rows]
+        counts = {}
+        for table in tables:
+            if table.startswith("sqlite_") or not table.isidentifier():
+                continue
+            counts[table] = conn.execute(
+                f'SELECT COUNT(*) AS n FROM "{table}"'
+            ).fetchone()["n"]
+    return {"dialect": db.database_label(), "tables": counts}
 
 
 def safe_json(value: Any) -> str:

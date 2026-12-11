@@ -1,50 +1,92 @@
 # Codle Credentials Required
 
-## Present in this workspace
+Codle uses GitHub as the only identity source and PostgreSQL for data. This
+page lists what an operator must supply. It contains no values.
 
-These names come from project settings. Values are masked here.
+## Required for a hosted deployment
 
-| Name | Used for | State |
+| Credential | Used for | Where it goes |
 | --- | --- | --- |
-| `github_client_id` | GitHub OAuth authorize URL | Present; OAuth start returns a GitHub URL |
-| `github_secret_key` | GitHub code exchange | Present; full callback not tested |
-| `supabase_project_id` | Intended hosted database | Present but points to a stock/classroom project |
-| `supabase_pub_key` | Client Supabase key | Present; not a Codle project key |
-| `supabase_secret_key` | Server Supabase key | Present; not used because the project is wrong |
-| `supabase_url` | Supabase endpoint | Present; not used for Codle data |
+| Vercel account and project | Hosting for the web app and the API | Vercel dashboard |
+| PostgreSQL connection string | All Codle data: users, GitHub grants, scans, findings, AI settings | `CODLE_DATABASE_URL`, server only |
+| `CODLE_SECRET_KEY` | JWT signing and encryption of stored tokens | Vercel environment variable |
+| GitHub OAuth app client ID | Sign-in and repository access | `CODLE_GITHUB_CLIENT_ID` |
+| GitHub OAuth app client secret | Code exchange and token revocation | `CODLE_GITHUB_CLIENT_SECRET` |
+| Public web origin | CORS, redirect target, OAuth callback | `CODLE_CORS_ORIGINS`, `CODLE_WEB_URL` |
+| Domain (optional) | Custom host | Vercel Domains |
 
-## Still required
+Generate the secret with `openssl rand -hex 32`. Do not reuse a value from a
+development machine.
 
-| Credential | Needed for | Why blocked |
+### Supabase
+
+Supabase is the recommended managed PostgreSQL host. You need:
+
+- A Supabase project that holds no other application.
+- The **transaction pooler** connection string on port `6543`, with
+  `sslmode=require`. This is the value for `CODLE_DATABASE_URL`.
+- The direct or session connection string on port `5432` to run the SQL
+  migrations once.
+
+You do **not** need the Supabase anon key, the publishable key or the
+service-role key. The browser never connects to Supabase. Do not add those keys
+to Vercel, and do not put them in a `VITE_` variable.
+
+The project database password inside the connection string is a secret. Treat
+it like the secret key.
+
+### GitHub OAuth app
+
+1. Create an OAuth app at <https://github.com/settings/developers>.
+2. Set the callback to `https://<domain>/api/v1/github/callback`.
+3. Enable **Device flow** in the app settings. The web sign-in uses the device
+   flow first; it needs no callback URL and works on preview hosts.
+4. Copy the client ID and secret to the server environment.
+
+GitHub pauses OAuth apps that are inactive for a long time. Check the app
+settings before a release.
+
+## Optional
+
+| Credential | Used for | Notes |
 | --- | --- | --- |
-| Verified GitHub OAuth callback URL | Real consent | GitHub app must allow the exact callback |
-| Authorized GitHub test account/repo | Repository listing and private access | No real user token consent was completed |
-| GitHub App ID, private key, installation ID | Least-privilege repository access | App flow not built |
-| Correct Codle Supabase project URL | Hosted Postgres | Current project has unrelated classroom tables |
-| Correct Supabase anon key | Browser auth and RLS | Same |
-| Correct Supabase service-role key | Trusted server operations | Same; must never reach client |
-| Read-only PostgreSQL/Supabase database URL | Live schema inspection | No authorized database exists |
-| `CODLE_SECRET_KEY` production value | JWT and token encryption | Local default is not production-safe |
-| xAI or approved model key | AI explanations | No key present |
-| Stripe secret and webhook secret | Billing | No account or products configured |
-| SMTP or email provider | Invitations and notifications | Not configured |
-| Hosting account/domain | Public deployment | No verified public deployment |
+| `CODLE_GEMINI_API_KEY` | Shared Gemini provider | Optional. Users can bring their own key. |
+| `CODLE_OPENAI_API_KEY` | Shared OpenAI provider | Optional. Users can bring their own key. |
+| Local Ollama model | Local AI | Local and desktop runs only. A Vercel function cannot reach the user's computer. |
+| Error monitoring DSN | Crash and error reporting | Not integrated yet. |
+| Billing provider keys | Paid plans | Not implemented. |
+| Email provider | Notifications | Not implemented. |
+
+No AI key is required. Rule analysis and repairs work without a provider.
+
+## Not required anymore
+
+These earlier entries are obsolete:
+
+- `SUPABASE_SERVICE_ROLE_KEY` and the anon or publishable key. The API uses a
+  direct PostgreSQL connection instead.
+- `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`. The web app has no Supabase
+  client.
+- `xAI` key. The AI providers are Gemini, OpenAI and a local OpenAI-compatible
+  model.
 
 ## Rules
 
-- Do not paste a key into source, a document or a commit.
-- Put server keys in the hosting provider's secret store.
-- Put only publishable browser keys in the web build.
-- Use a read-only database role for schema inspection.
-- Use selected-repository GitHub App permissions instead of broad `repo` scope.
-- Revoke test grants after testing.
-- Rotate a key immediately if it appears in a log or commit.
+- Put server values in the hosting provider's secret store.
+- Never put a secret in a `VITE_` variable. Those values are public.
+- Never commit a key or paste it into a document, screenshot or chat.
+- Rotate a key immediately if it appears in a log or a commit.
+- Rotating `CODLE_SECRET_KEY` makes stored GitHub tokens and AI keys unreadable.
+  Users must reconnect after a rotation.
+- Use a GitHub App with selected repositories instead of the broad `repo` scope
+  before a wide rollout.
 
 ## Activation order
 
-1. Correct Codle Supabase project and RLS migration.
-2. GitHub OAuth callback or GitHub App installation.
-3. Read-only database schema connection.
-4. Billing sandbox.
-5. AI key with a hard spend cap.
-6. Hosted deployment and monitoring.
+1. Create the PostgreSQL database. The API applies the schema in
+   `backend/app/schema_postgres.py` on first use.
+2. Set the server environment variables and deploy.
+3. Check `/health`, then the GitHub sign-in.
+4. Confirm that a scan survives a redeploy.
+5. Add an AI key only if you want a server-side fallback.
+6. Add monitoring before you invite users.

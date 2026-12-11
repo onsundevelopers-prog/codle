@@ -1,6 +1,7 @@
 import { BrandMark } from "@/components/Brand";
 import { CallToAction } from "@/components/ui/call-to-action";
 import { ArrowRight } from "lucide-react";
+import { readToken } from "@/lib/api";
 
 const capabilities = [
   {
@@ -20,8 +21,8 @@ const capabilities = [
     body: "Reads manifests from the standard VS Code, Insiders, Server, Cursor, Windsurf and VSCodium extension folders. It does not uninstall or change extensions.",
   },
   {
-    title: "Grok with your key",
-    body: "AI explanations are optional and use your own xAI key. Deterministic analysis works without AI, and there is no shared Codle AI key.",
+    title: "AI with your own key",
+    body: "AI explanations are optional and use a key you supply (Gemini or OpenAI) or a local model. Deterministic analysis works without AI, and there is no shared Codle AI key.",
   },
   {
     title: "Real CLI package",
@@ -75,6 +76,7 @@ function toneClass(tone: string): string {
 }
 
 export function LandingPage() {
+  const signedIn = Boolean(readToken());
   return (
     <div className="relative min-h-screen overflow-x-hidden bg-black text-neutral-100">
       <div className="pointer-events-none fixed inset-0 binary-field" aria-hidden />
@@ -115,10 +117,10 @@ export function LandingPage() {
           </p>
           <div className="mx-auto mt-10 flex max-w-md flex-col gap-3 sm:flex-row sm:justify-center">
             <a
-              href="/login"
+              href={signedIn ? "/dashboard" : "/login"}
               className="inline-flex h-11 items-center justify-center gap-2 rounded-md bg-white px-6 text-sm font-medium text-black transition-all hover:bg-neutral-200 active:scale-[0.98]"
             >
-              Sign in with GitHub
+              {signedIn ? "Open dashboard" : "Sign in with GitHub"}
               <ArrowRight className="size-4" />
             </a>
             <a
@@ -243,9 +245,9 @@ export function LandingPage() {
                 AI is optional.
               </h2>
               <p className="mt-4 text-neutral-400">
-                Grok explanations use an xAI key you supply. The key is held with your operating
-                system&apos;s secure storage; if that is unavailable, Codle refuses to save a
-                plaintext key. No Codle-funded AI key is used for customers.
+                AI explanations use a key you supply (Gemini or OpenAI) or a local model you run.
+                The key is encrypted on the backend with the server secret; no Codle-funded AI
+                key is used for customers. Deterministic analysis works without any AI key.
               </p>
             </div>
             <div id="limits">

@@ -6,6 +6,7 @@ cannot run away on a public deploy. Swap for Redis later without changing caller
 
 from __future__ import annotations
 
+import os
 import time
 from collections import defaultdict, deque
 from threading import Lock
@@ -44,31 +45,73 @@ class SlidingWindowLimiter:
             bucket.append(now)
             return True
 
+    def check_and_commit(
+        self, keys, *, limit: int, window_seconds: int
+    ) -> bool:
+        """Atomically check and record a hit for every key.
+
+        Returns True only when every key is under its limit; then all keys
+        are recorded. Returns False without recording when any key is full.
+        """
+        now = time.monotonic()
+        cutoff = now - window_seconds
+        keys = tuple(keys)
+        with self._lock:
+            # Bound memory: drop buckets that have drained.
+            if len(self._hits) > 10000:
+                self._hits = defaultdict(
+                    deque, {k: v for k, v in self._hits.items() if v}
+                )
+            buckets = []
+            for key in keys:
+                bucket = self._hits[key]
+                self._prune(bucket, cutoff)
+                if len(bucket) >= limit:
+                    return False
+                buckets.append(bucket)
+            for bucket in buckets:
+                bucket.append(now)
+            return True
+
 
 _limiter = SlidingWindowLimiter()
 
 
 def client_ip(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
+    # Only trust X-Forwarded-For behind a proxy we control. Otherwise a
+    # client can spoof the header and evade per-IP limits. Vercel overwrites
+    # the header, so the platform deployment is trusted automatically.
+    if settings.trusted_proxy or os.getenv("VERCEL"):
+        forwarded = request.headers.get("x-forwarded-for")
+        if forwarded:
+            return forwarded.split(",")[0].strip()
     if request.client:
         return request.client.host
     return "unknown"
 
 
+def check_ai_test_limits(request: Request, user_id: str) -> None:
+    """Cap paid provider probe calls (POST /ai/test) per user and per IP."""
+    ip = client_ip(request)
+    keys = (f"ai-test:ip:{ip}", f"ai-test:user:{user_id}")
+    if not _limiter.check_and_commit(keys, limit=20, window_seconds=3600):
+        raise HTTPException(
+            status_code=429,
+            detail="AI connection test limit reached. Try again in an hour.",
+            headers={"Retry-After": "60"},
+        )
+
+
 def check_github_scan_limits(request: Request, user_id: str) -> None:
     """Cap repository scans separately from ordinary analyze requests."""
     ip = client_ip(request)
-    for key in (f"github-scan:ip:{ip}", f"github-scan:user:{user_id}"):
-        if not _limiter.would_allow(key, limit=30, window_seconds=3600):
-            raise HTTPException(
-                status_code=429,
-                detail="GitHub scan limit reached. Try again later.",
-                headers={"Retry-After": "60"},
-            )
-    for key in (f"github-scan:ip:{ip}", f"github-scan:user:{user_id}"):
-        _limiter.commit(key, limit=30, window_seconds=3600)
+    keys = (f"github-scan:ip:{ip}", f"github-scan:user:{user_id}")
+    if not _limiter.check_and_commit(keys, limit=30, window_seconds=3600):
+        raise HTTPException(
+            status_code=429,
+            detail="GitHub scan limit reached. Try again later.",
+            headers={"Retry-After": "60"},
+        )
 
 
 def check_analyze_limits(request: Request, user_id: str, *, want_ai: bool) -> bool:
@@ -81,41 +124,25 @@ def check_analyze_limits(request: Request, user_id: str, *, want_ai: bool) -> bo
     req_keys = (f"req:ip:{ip}", f"req:user:{user_id}")
     window = 3600
 
-    for key in req_keys:
-        if not _limiter.would_allow(
-            key,
-            limit=settings.rate_limit_requests_per_hour,
-            window_seconds=window,
-        ):
-            raise HTTPException(
-                status_code=429,
-                detail="Rate limit exceeded for analyze requests. Try again later.",
-                headers={"Retry-After": "60"},
-            )
-
-    for key in req_keys:
-        _limiter.commit(
-            key,
-            limit=settings.rate_limit_requests_per_hour,
-            window_seconds=window,
+    if not _limiter.check_and_commit(
+        req_keys,
+        limit=settings.rate_limit_requests_per_hour,
+        window_seconds=window,
+    ):
+        raise HTTPException(
+            status_code=429,
+            detail="Rate limit exceeded for analyze requests. Try again later.",
+            headers={"Retry-After": "60"},
         )
 
     if not want_ai:
         return False
 
     ai_keys = (f"ai:ip:{ip}", f"ai:user:{user_id}")
-    for key in ai_keys:
-        if not _limiter.would_allow(
-            key,
-            limit=settings.rate_limit_ai_per_hour,
-            window_seconds=window,
-        ):
-            return False
-
-    for key in ai_keys:
-        _limiter.commit(
-            key,
-            limit=settings.rate_limit_ai_per_hour,
-            window_seconds=window,
-        )
+    if not _limiter.check_and_commit(
+        ai_keys,
+        limit=settings.rate_limit_ai_per_hour,
+        window_seconds=window,
+    ):
+        return False
     return True

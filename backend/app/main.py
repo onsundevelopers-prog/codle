@@ -1,9 +1,14 @@
+import logging
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app import store
 from app.config import settings
-from app.routers import analyze, auth, github, schema
+from app.routers import ai, analyze, auth, github, schema
+
+logger = logging.getLogger("codle.api")
 
 app = FastAPI(
     title="Codle API",
@@ -16,6 +21,24 @@ if settings.is_production:
     if not origins:
         raise RuntimeError(
             "CODLE_CORS_ORIGINS must be set to a comma-separated allowlist in production"
+        )
+    if "*" in origins:
+        raise RuntimeError("CODLE_CORS_ORIGINS must not contain a wildcard in production")
+    if not settings.secret_key or settings.secret_key == "dev-secret-change-me":
+        raise RuntimeError(
+            "CODLE_SECRET_KEY must be set to a non-default value in production"
+        )
+    if len(settings.secret_key) < 32:
+        raise RuntimeError(
+            "CODLE_SECRET_KEY must be at least 32 characters in production "
+            "(openssl rand -hex 32)"
+        )
+    if settings.allow_dev_analyze:
+        raise RuntimeError("CODLE_ALLOW_DEV_ANALYZE must be false in production")
+    if not settings.database_url.strip():
+        raise RuntimeError(
+            "CODLE_DATABASE_URL must be set in production. SQLite is local-only "
+            "and does not persist in a serverless function."
         )
 else:
     # Local extension + Vite landing page
@@ -33,9 +56,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-store.initialize()
-
+# No database work at import time, so a temporary database problem does not
+# stop the function from booting. /health reports the database state.
 app.include_router(auth.router, prefix="/api/v1")
+app.include_router(ai.router, prefix="/api/v1")
 app.include_router(analyze.router, prefix="/api/v1")
 app.include_router(github.router, prefix="/api/v1")
 app.include_router(schema.router, prefix="/api/v1")
@@ -43,4 +67,20 @@ app.include_router(schema.router, prefix="/api/v1")
 
 @app.get("/health")
 async def health():
+    """Readiness: the process is up and the database answers."""
+    try:
+        store.ping()
+    except Exception as exc:
+        # Type only: a connection string can contain credentials.
+        logger.warning("Health check failed: %s", type(exc).__name__)
+        return JSONResponse(
+            status_code=503,
+            content={"status": "error", "service": "codle", "database": "unavailable"},
+        )
+    return {"status": "ok", "service": "codle", "database": "ok"}
+
+
+@app.get("/health/live")
+async def health_live():
+    """Liveness only: the process can answer, the database is not checked."""
     return {"status": "ok", "service": "codle"}

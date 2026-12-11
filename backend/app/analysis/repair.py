@@ -11,6 +11,7 @@ import json
 
 import httpx
 
+from app.ai_provider import AIConfig, gemini_headers, gemini_url, openai_client
 from app.analysis.fix_sanitize import sanitize_fix_code
 from app.analysis.fix_verify import apply_fix, verify_content, verify_fix
 from app.config import settings
@@ -44,9 +45,17 @@ async def repair_broken_fix(
     message: str,
     failed_fix: str,
     error: str,
+    ai: AIConfig | None = None,
 ) -> tuple[str, int, int] | None:
     """Return (fix_code, start_line, end_line) that verifies clean, or None."""
-    if not settings.gemini_api_key and not settings.openai_api_key:
+    if ai is None:
+        if settings.gemini_api_key:
+            ai = AIConfig("gemini", settings.gemini_model, settings.gemini_api_key)
+        elif settings.openai_api_key:
+            ai = AIConfig("openai", settings.openai_model, settings.openai_api_key)
+        else:
+            return None
+    if ai.provider in ("gemini", "openai") and not ai.api_key:
         return None
 
     end = line_end or line
@@ -66,10 +75,10 @@ async def repair_broken_fix(
     )
 
     try:
-        if settings.gemini_api_key:
-            data = await _gemini_json(prompt)
+        if ai.provider == "gemini":
+            data = await _gemini_json(ai, prompt)
         else:
-            data = await _openai_json(prompt)
+            data = await _openai_json(ai, prompt)
     except Exception:
         return None
 
@@ -100,11 +109,8 @@ async def repair_broken_fix(
     return safe, start, stop
 
 
-async def _gemini_json(prompt: str) -> dict:
-    url = (
-        "https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{settings.gemini_model}:generateContent?key={settings.gemini_api_key}"
-    )
+async def _gemini_json(cfg: AIConfig, prompt: str) -> dict:
+    url = gemini_url(cfg.model)
     body = {
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {
@@ -114,7 +120,7 @@ async def _gemini_json(prompt: str) -> dict:
         },
     }
     async with httpx.AsyncClient(timeout=18) as client:
-        resp = await client.post(url, json=body)
+        resp = await client.post(url, json=body, headers=gemini_headers(cfg.api_key))
         resp.raise_for_status()
         payload = resp.json()
     text = payload["candidates"][0]["content"]["parts"][0]["text"]
@@ -126,12 +132,10 @@ async def _gemini_json(prompt: str) -> dict:
     return json.loads(text)
 
 
-async def _openai_json(prompt: str) -> dict:
-    from openai import AsyncOpenAI
-
-    client = AsyncOpenAI(api_key=settings.openai_api_key)
+async def _openai_json(cfg: AIConfig, prompt: str) -> dict:
+    client = openai_client(cfg)
     response = await client.chat.completions.create(
-        model=settings.openai_model,
+        model=cfg.model,
         messages=[
             {"role": "system", "content": "Return only valid JSON."},
             {"role": "user", "content": prompt},

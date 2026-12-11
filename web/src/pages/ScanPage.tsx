@@ -1,7 +1,9 @@
 import { BrandMark } from "@/components/Brand";
 import { Link } from "react-router-dom";
+import { readToken } from "@/lib/api";
 
 export function ScanPage() {
+  const signedIn = Boolean(readToken());
   return (
     <div className="relative min-h-screen bg-black text-neutral-100">
       <div className="pointer-events-none fixed inset-0 binary-field" aria-hidden />
@@ -18,7 +20,7 @@ export function ScanPage() {
         <main className="flex flex-1 items-center justify-center px-6 py-16">
           <div className="w-full max-w-xl rounded-xl border border-white/[0.12] bg-[#050505] p-8">
             <span className="inline-block rounded border border-emerald-500/30 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-emerald-400">
-              Live dashboard
+              Live data only
             </span>
             <h1 className="mt-4 text-2xl font-medium tracking-tight text-white">
               Sign in to scan real repositories.
@@ -35,24 +37,26 @@ export function ScanPage() {
                 history.
               </p>
               <p>
-                <span className="text-neutral-200">Still limited:</span> live PostgreSQL/Supabase
-                connections, private-repository testing, billing and team features. Codle will not
-                pretend those exist.
+                <span className="text-neutral-200">Still limited:</span> billing and team
+                features. Codle will not pretend those exist.
               </p>
             </div>
             <div className="mt-7 flex flex-wrap gap-3">
-              <Link
-                to="/login"
-                className="inline-flex h-10 items-center justify-center rounded-md bg-white px-5 text-sm font-medium text-black transition-colors hover:bg-neutral-200"
-              >
-                Sign in
-              </Link>
-              <Link
-                to="/dashboard"
-                className="inline-flex h-10 items-center justify-center rounded-md border border-white/[0.12] px-5 text-sm font-medium text-white transition-colors hover:bg-white/[0.05]"
-              >
-                Open dashboard
-              </Link>
+              {signedIn ? (
+                <Link
+                  to="/dashboard"
+                  className="inline-flex h-10 items-center justify-center rounded-md bg-white px-5 text-sm font-medium text-black transition-colors hover:bg-neutral-200"
+                >
+                  Open dashboard
+                </Link>
+              ) : (
+                <Link
+                  to="/login"
+                  className="inline-flex h-10 items-center justify-center rounded-md bg-white px-5 text-sm font-medium text-black transition-colors hover:bg-neutral-200"
+                >
+                  Sign in
+                </Link>
+              )}
             </div>
           </div>
         </main>

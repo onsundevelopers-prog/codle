@@ -1,8 +1,16 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { AISettingsCard } from "@/components/AISettingsCard";
 import { BrandMark } from "@/components/Brand";
-import { API_URL, ApiError, api, clearToken, readToken } from "@/lib/api";
+import {
+  API_URL,
+  api,
+  clearToken,
+  errorMessage,
+  isUnauthorized,
+  readToken,
+} from "@/lib/api";
 
 type Profile = {
   id: string;
@@ -44,7 +52,7 @@ type Scan = {
   owner: string;
   repo: string;
   ref?: string | null;
-  source: string;
+  source?: string;
   status: string;
   file_count: number;
   finding_count: number;
@@ -128,6 +136,11 @@ export function DashboardPage() {
   const [selectedRepo, setSelectedRepo] = useState("");
   const [scan, setScan] = useState<Scan | null>(null);
   const [scanning, setScanning] = useState(false);
+  const [connecting, setConnecting] = useState(false);
+  const [disconnecting, setDisconnecting] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [reposLoading, setReposLoading] = useState(false);
+  const [openingScanId, setOpeningScanId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -160,21 +173,29 @@ export function DashboardPage() {
       setScans(scanHistory.scans);
       setSchemaScans(schemaHistory.scans);
       if (status.connected) {
+        setReposLoading(true);
         try {
           const repoResponse = await api<{ repositories: Repo[] }>("/github/repos", token);
           setRepos(repoResponse.repositories);
         } catch (err) {
           setRepos([]);
-          setError(err instanceof Error ? err.message : "GitHub repositories could not be loaded.");
+          if (isUnauthorized(err)) {
+            clearToken();
+            navigate("/login", { replace: true });
+            return;
+          }
+          setError(errorMessage(err, "GitHub repositories could not be loaded."));
+        } finally {
+          setReposLoading(false);
         }
       }
     } catch (err) {
-      if (err instanceof ApiError && err.status === 401) {
+      if (isUnauthorized(err)) {
         clearToken();
         navigate("/login", { replace: true });
         return;
       }
-      setError(err instanceof Error ? err.message : "The dashboard could not load.");
+      setError(errorMessage(err, "The dashboard could not load."));
     } finally {
       setLoading(false);
     }
@@ -189,7 +210,9 @@ export function DashboardPage() {
   async function saveProfile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!token || !profileName.trim()) return;
+    setSavingProfile(true);
     setError(null);
+    setNotice(null);
     try {
       const updated = await api<Profile>("/auth/me", token, {
         method: "PATCH",
@@ -199,12 +222,15 @@ export function DashboardPage() {
       setProfileName(updated.name);
       setNotice("Profile updated.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "The profile could not be updated.");
+      setError(errorMessage(err, "The profile could not be updated."));
+    } finally {
+      setSavingProfile(false);
     }
   }
 
   async function connectGithub() {
     if (!token) return;
+    setConnecting(true);
     setError(null);
     try {
       const origin = encodeURIComponent(window.location.origin);
@@ -214,13 +240,16 @@ export function DashboardPage() {
       if (!body.authorize_url) throw new Error("GitHub sign-in URL is missing.");
       window.location.assign(body.authorize_url);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "GitHub sign-in could not start.");
+      setError(errorMessage(err, "GitHub sign-in could not start."));
+      setConnecting(false);
     }
   }
 
   async function disconnectGithub() {
     if (!token) return;
+    setDisconnecting(true);
     setError(null);
+    setNotice(null);
     try {
       await api<void>("/github/disconnect", token, { method: "POST" });
       setGithub({ connected: false, login: null, scopes: null });
@@ -228,7 +257,9 @@ export function DashboardPage() {
       setSelectedRepo("");
       setNotice("GitHub access was disconnected.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "GitHub disconnect failed.");
+      setError(errorMessage(err, "GitHub disconnect failed."));
+    } finally {
+      setDisconnecting(false);
     }
   }
 
@@ -256,7 +287,7 @@ export function DashboardPage() {
         `Scan complete: ${result.file_count} files read and ${result.finding_count} findings stored.`
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : "The repository scan failed.");
+      setError(errorMessage(err, "The repository scan failed."));
     } finally {
       setScanning(false);
     }
@@ -264,13 +295,16 @@ export function DashboardPage() {
 
   async function openScan(id: string) {
     if (!token) return;
+    setOpeningScanId(id);
     setError(null);
     try {
       const detail = await api<Scan>(`/github/scans/${id}`, token);
       setScan(detail);
       setNotice(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "The scan could not be opened.");
+      setError(errorMessage(err, "The scan could not be opened."));
+    } finally {
+      setOpeningScanId(null);
     }
   }
 
@@ -294,7 +328,7 @@ export function DashboardPage() {
         `Schema scan complete: ${result.table_count} table${result.table_count === 1 ? "" : "s"} and ${result.relationship_count} relationship${result.relationship_count === 1 ? "" : "s"}.`
       );
     } catch (err) {
-      setSchemaError(err instanceof Error ? err.message : "The schema scan failed.");
+      setSchemaError(errorMessage(err, "The schema scan failed."));
     } finally {
       setSchemaScanning(false);
     }
@@ -310,7 +344,7 @@ export function DashboardPage() {
       });
       setTableMatches(result.matches);
     } catch (err) {
-      setSchemaError(err instanceof Error ? err.message : "Table search failed.");
+      setSchemaError(errorMessage(err, "Table search failed."));
     }
   }
 
@@ -365,8 +399,20 @@ export function DashboardPage() {
         </div>
 
         {error && (
-          <div role="alert" className="mt-5 rounded-md border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">
-            {error}
+          <div
+            role="alert"
+            className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-md border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300"
+          >
+            <span>{error}</span>
+            {!loading && (
+              <button
+                type="button"
+                onClick={() => void loadDashboard()}
+                className="shrink-0 rounded border border-red-500/30 px-2 py-1 text-xs text-red-200 hover:bg-red-500/10"
+              >
+                Retry
+              </button>
+            )}
           </div>
         )}
         {notice && (
@@ -390,9 +436,10 @@ export function DashboardPage() {
                   <button
                     type="button"
                     onClick={() => void disconnectGithub()}
-                    className="text-xs text-neutral-500 hover:text-red-300"
+                    disabled={disconnecting}
+                    className="text-xs text-neutral-500 hover:text-red-300 disabled:opacity-50"
                   >
-                    Disconnect
+                    {disconnecting ? "Disconnecting…" : "Disconnect"}
                   </button>
                 )}
               </div>
@@ -406,15 +453,16 @@ export function DashboardPage() {
                   <button
                     type="button"
                     onClick={() => void connectGithub()}
-                    className="mt-5 inline-flex h-10 items-center justify-center rounded-md bg-white px-4 text-sm font-medium text-black hover:bg-neutral-200"
+                    disabled={connecting}
+                    className="mt-5 inline-flex h-10 items-center justify-center rounded-md bg-white px-4 text-sm font-medium text-black hover:bg-neutral-200 disabled:cursor-not-allowed disabled:opacity-60"
                   >
-                    Connect GitHub
+                    {connecting ? "Opening GitHub…" : "Connect GitHub"}
                   </button>
                 </>
               ) : (
                 <>
                   <label htmlFor="repo" className="mt-5 block text-xs font-medium text-neutral-400">
-                    Authorized repository
+                    Authorized repository{reposLoading ? " (loading…)" : ""}
                   </label>
                   <select
                     id="repo"
@@ -437,7 +485,7 @@ export function DashboardPage() {
                   >
                     {scanning ? "Scanning repository…" : "Scan selected repository"}
                   </button>
-                  {repos.length === 0 && (
+                  {!reposLoading && repos.length === 0 && (
                     <p className="mt-3 text-xs text-neutral-500">
                       No repositories were returned by GitHub. Check the granted permissions.
                     </p>
@@ -456,11 +504,12 @@ export function DashboardPage() {
                         <button
                           type="button"
                           onClick={() => void openScan(item.id)}
-                          className="flex w-full items-center justify-between gap-3 rounded-md border border-white/[0.08] px-3 py-2 text-left text-sm hover:border-white/[0.2]"
+                          disabled={openingScanId === item.id}
+                          className="flex w-full items-center justify-between gap-3 rounded-md border border-white/[0.08] px-3 py-2 text-left text-sm hover:border-white/[0.2] disabled:opacity-60"
                         >
                           <span className="min-w-0 truncate text-neutral-300">{item.owner}/{item.repo}</span>
                           <span className="shrink-0 text-xs text-neutral-500">
-                            {item.finding_count} findings
+                            {openingScanId === item.id ? "Opening…" : `${item.finding_count} findings`}
                           </span>
                         </button>
                       </li>
@@ -506,10 +555,10 @@ export function DashboardPage() {
                   />
                   <button
                     type="submit"
-                    disabled={!profileName.trim() || profileName === profile?.name}
+                    disabled={savingProfile || !profileName.trim() || profileName === profile?.name}
                     className="inline-flex h-9 items-center rounded-md border border-white/[0.12] px-3 text-xs text-white hover:bg-white/[0.05] disabled:opacity-40"
                   >
-                    Save
+                    {savingProfile ? "Saving…" : "Save"}
                   </button>
                 </div>
               </form>
@@ -530,7 +579,8 @@ export function DashboardPage() {
               </h2>
               {scan && (
                 <p className="mt-1 text-xs text-neutral-500">
-                  {scan.status} · {scan.file_count} files · {scan.source} · ref {scan.ref || "HEAD"}
+                  {scan.status} · {scan.file_count} files
+                  {scan.source ? ` · ${scan.source}` : ""} · ref {scan.ref || "HEAD"}
                 </p>
               )}
             </div>
@@ -586,6 +636,8 @@ export function DashboardPage() {
             </div>
           )}
         </section>
+
+        <AISettingsCard token={token} />
 
         <section className="mt-6 rounded-xl border border-white/[0.12] bg-[#050505] p-5">
           <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-start">

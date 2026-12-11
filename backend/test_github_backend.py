@@ -38,14 +38,21 @@ assert client.get("/api/v1/auth/me", headers=auth).status_code == 200
 print("PASS unauthenticated request rejected and signed-in request accepted")
 
 expired = create_access_token(user.id)
-from jose import jwt
+import jwt
 from app.config import settings
-payload = jwt.get_unverified_claims(expired)
+payload = jwt.decode(expired, options={"verify_signature": False})
 payload["exp"] = 1
 from app.auth.service import ALGORITHM
 expired = jwt.encode(payload, settings.secret_key, algorithm=ALGORITHM)
 assert client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {expired}"}).status_code == 401
 print("PASS expired session rejected")
+
+# An unsigned token (alg=none) and a token without exp must both be rejected.
+unsigned = jwt.encode({"sub": user.id, "exp": 9999999999}, key="", algorithm="none")
+assert client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {unsigned}"}).status_code == 401
+no_exp = jwt.encode({"sub": user.id}, settings.secret_key, algorithm=ALGORITHM)
+assert client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {no_exp}"}).status_code == 401
+print("PASS unsigned and no-expiry tokens rejected")
 
 assert client.get("/api/v1/github/repos", headers=auth).status_code == 409
 print("PASS missing GitHub connection returns 409")
@@ -66,7 +73,7 @@ print("PASS invalid OAuth state rejected")
 original_connect = github.connect_account
 
 
-async def fake_connect(_code: str):
+async def fake_connect(_code: str, _redirect_uri: str | None = None):
     return user.id, {"login": "test-user"}
 
 

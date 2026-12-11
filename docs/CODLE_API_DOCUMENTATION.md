@@ -163,6 +163,21 @@ exact table names, matched columns, primary keys, relationships, score and
 confidence. An unknown table returns an empty `matches` list; it is never
 invented.
 
+## AI providers
+
+| Method | Path | Auth | Body | Returns |
+| --- | --- | --- | --- | --- |
+| GET | `/api/v1/ai/providers` | none | – | Provider list, local reachability and model names. No secrets. |
+| GET | `/api/v1/ai/settings` | Bearer | – | `{settings: {provider, model, base_url, has_key, updated_at} | null}` |
+| PUT | `/api/v1/ai/settings` | Bearer | `{provider, model, base_url?, api_key?}` | Saved settings, key masked |
+| DELETE | `/api/v1/ai/settings` | Bearer | – | `204` |
+| POST | `/api/v1/ai/test` | Bearer | Optional provider form | `{ok, provider, model, error}` |
+
+Rules: `provider` is `gemini`, `openai` or `local`. A cloud provider needs an
+API key on first save; later saves may keep the stored key. `local` requires a
+model and a loopback `base_url` unless the operator allows remote hosts.
+Keys are encrypted with `CODLE_SECRET_KEY`, never returned, and never logged.
+
 ## Code analysis
 
 ### Analyze a file

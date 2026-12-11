@@ -1,15 +1,19 @@
 # Codle Deployment Guide
 
-## Current verified deployment
+This page is the short map. The full hosted procedure is in
+[Vercel deployment](VERCEL_DEPLOYMENT.md).
 
-Local development only:
+## Local development
+
+Backend:
 
 ```bash
 cd backend
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-CODLE_DB_PATH="$PWD/data/codle.db" \
 CODLE_ENV=development \
+CODLE_SECRET_KEY=local-dev-only-change-me \
+CODLE_DB_PATH="$PWD/data/codle.db" \
 .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
@@ -23,9 +27,12 @@ npm ci
 npm run dev
 ```
 
-The Vite dev server proxies `/api` to `http://127.0.0.1:8000`. The production
-build needs either the same reverse-proxy path or `VITE_API_URL` set to the
-public API origin. SPA routes must fall back to `index.html`.
+The Vite dev server proxies `/api` to `http://127.0.0.1:8000`. A production
+build uses the same-origin `/api/v1` path. Set `VITE_API_URL` only when the web
+app and the API use different hosts.
+
+To use PostgreSQL locally, set `CODLE_DATABASE_URL`. When it is empty, the
+backend uses the SQLite file at `CODLE_DB_PATH`.
 
 Extension:
 
@@ -39,82 +46,103 @@ npm run compile
 
 | Variable | Required | Purpose |
 | --- | --- | --- |
-| `CODLE_ENV` | Yes | `development` or `production` |
-| `CODLE_SECRET_KEY` | Yes | JWT signing and GitHub-token encryption |
-| `CODLE_DB_PATH` | Yes | SQLite path for the local backend |
-| `CODLE_GITHUB_CLIENT_ID` | For GitHub | GitHub OAuth client ID |
-| `CODLE_GITHUB_CLIENT_SECRET` | For GitHub | GitHub OAuth client secret |
-| `CODLE_GITHUB_REDIRECT_URI` | For GitHub | Must match the GitHub app callback |
-| `CODLE_WEB_URL` | Browser login | Web origin used after GitHub callback |
-| `CODLE_CORS_ORIGINS` | Production | Comma-separated web origin allowlist |
-| `CODLE_ALLOW_DEV_ANALYZE` | No | Local-only analyze bypass; never production |
-| `CODLE_OPENAI_API_KEY` | No | Optional AI explanation |
-| `CODLE_SUPABASE_URL` / service key | Hosted DB | Not configured correctly yet |
+| `CODLE_ENV` | Yes | `development` or `production`. |
+| `CODLE_SECRET_KEY` | Yes | JWT signing and encryption of stored GitHub tokens and AI keys. |
+| `CODLE_DATABASE_URL` | Production | PostgreSQL URL. Required when `CODLE_ENV=production`. |
+| `CODLE_DB_PATH` | Local only | SQLite file when `CODLE_DATABASE_URL` is empty. |
+| `CODLE_CORS_ORIGINS` | Production | Exact browser origin list, comma-separated, no wildcard. |
+| `CODLE_WEB_URL` | Yes | Web origin used by the GitHub redirect flow. |
+| `CODLE_GITHUB_CLIENT_ID` | For GitHub | OAuth app client ID. |
+| `CODLE_GITHUB_CLIENT_SECRET` | For GitHub | OAuth app client secret. Server only. |
+| `CODLE_GITHUB_REDIRECT_URI` | For GitHub | Must match the OAuth app callback exactly. |
+| `CODLE_GITHUB_SCOPES` | No | Default `read:user user:email repo`. |
+| `CODLE_TRUSTED_PROXY` | Hosted | `true` behind Vercel or another proxy. |
+| `CODLE_ALLOW_DEV_ANALYZE` | No | Local-only analyze bypass. Never `true` in production. |
+| `CODLE_OPENAI_API_KEY` / `CODLE_OPENAI_MODEL` | No | Optional shared OpenAI provider. |
+| `CODLE_GEMINI_API_KEY` / `CODLE_GEMINI_MODEL` | No | Optional shared Gemini provider. |
+| `CODLE_LOCAL_AI_ENABLED` | No | Local OpenAI-compatible model. `false` on Vercel. |
+| `CODLE_LOCAL_AI_BASE_URL` | No | Local endpoint, default `http://127.0.0.1:11434/v1`. |
+| `CODLE_LOCAL_AI_MODEL` | No | Local model name; first discovered model when empty. |
+| `CODLE_ALLOW_REMOTE_LOCAL_AI` | No | Keep `false`. A remote value is a request-forgery path. |
+| `CODLE_RATE_LIMIT_REQUESTS_PER_HOUR` | No | Default `600`. |
+| `CODLE_RATE_LIMIT_AI_PER_HOUR` | No | Default `40`. |
+| `VITE_API_URL` | No | Public API origin including `/api/v1`. Leave unset on Vercel. |
 
-Never commit a real value. Use the hosting provider's secret store.
+The full list with descriptions is in `.env.example` at the repository root.
+Never commit a real value.
 
-## Docker
+## Database
 
-`backend/Dockerfile` exists. The current image uses SQLite. A production image
-must mount persistent storage or use PostgreSQL instead; a container-local SQLite
-file is not durable across deploys.
+- Local: SQLite file at `CODLE_DB_PATH`.
+- Hosted: PostgreSQL through `CODLE_DATABASE_URL`.
+- Schema: `backend/app/schema_postgres.py`. The API applies it on first use;
+  by hand: `backend/.venv/bin/python -m app.schema_postgres | psql "$CODLE_DATABASE_URL"`.
+- The backend connects as the table owner. RLS is on for every table and no
+  policy is granted to client roles. The browser never talks to the database.
+- Supabase pooler: port `6543`, `sslmode=require`. Use the direct or session
+  connection on port `5432` to run migrations, and the pooler for the app.
 
-## Railway / container hosting
+The older `supabase/` migration set was written for Supabase Auth and is not
+used by this application. Do not apply it to the Codle database.
 
-1. Build the backend image.
-2. Set `CODLE_ENV=production`, a strong `CODLE_SECRET_KEY`, and
-   `CODLE_CORS_ORIGINS`.
-3. Attach persistent storage for SQLite only for a single-instance preview.
-4. For real multi-user hosting, replace SQLite with managed Postgres/Supabase.
-5. Configure the GitHub callback URL to the public HTTPS API host.
-6. Add a health check on `/health`.
-7. Add log retention and an error monitor.
+## Vercel
 
-The repository does not contain a verified public deployment. Do not claim one.
+`vercel.json` deploys one project with two services:
 
-## Supabase
+| Service | Root | Framework | Public path |
+| --- | --- | --- | --- |
+| `backend` | `backend` | `fastapi` | `/health`, `/api/*` |
+| `web` | `web` | `vite` | `/*` (catch-all, last rule) |
 
-The configured Supabase project is not a Codle project. Before applying the
-target schema in `CODLE_DATABASE_SCHEMA.md`:
+Set every server variable on the Vercel project, use the Supabase pooler URL,
+and set `CODLE_LOCAL_AI_ENABLED=false`. Do not set `VITE_API_URL`.
 
-1. Obtain the correct project URL and publishable key.
-2. Put the service-role key only on the server, never in `web/`.
-3. Apply migrations in order.
-4. Enable RLS on every customer table.
-5. Run two-user RLS tests.
-6. Verify storage buckets and retention.
-7. Configure auth redirect URLs.
+Follow [Vercel deployment](VERCEL_DEPLOYMENT.md) for the Supabase steps, the
+GitHub OAuth app, the first-run checks, the domain, rollback and the
+troubleshooting table.
 
-Do not modify the stock/classroom project.
+Vercel Functions have no persistent disk. A SQLite file in `/tmp` is per
+instance and is lost on a cold start. Do not run production on SQLite.
+
+## Container hosting (Railway or similar)
+
+1. Build the image from the repository Dockerfile.
+2. Set `CODLE_ENV=production`, a strong `CODLE_SECRET_KEY`,
+   `CODLE_CORS_ORIGINS`, `CODLE_WEB_URL` and `CODLE_DATABASE_URL`.
+3. Set the health check to `/health`.
+4. Set `CODLE_TRUSTED_PROXY=true` only when the platform sets
+   `X-Forwarded-For`.
+5. Configure the GitHub callback to the public HTTPS host.
+6. Add log retention and an error monitor.
+
+A container-local SQLite file is not durable across deploys. Use PostgreSQL.
 
 ## Production checklist
 
-- [ ] Strong secret key; no default.
-- [ ] HTTPS only.
-- [ ] CORS allowlist, not `*`.
-- [ ] Real sign-in callback tested.
-- [ ] GitHub App selected-repository scope.
-- [ ] Managed PostgreSQL and RLS tests.
-- [ ] Queue and worker for scans.
-- [ ] Cancellation and retry.
-- [ ] Backups and restore drill.
-- [ ] Error reporting without source.
-- [ ] Audit events and retention.
-- [ ] Rate limits with shared state.
-- [ ] Billing webhooks verified.
-- [ ] Load test and cost test.
-- [ ] Two-user isolation test.
-- [ ] Incident runbook.
+- [ ] Strong `CODLE_SECRET_KEY`; not the development default.
+- [ ] `CODLE_DATABASE_URL` points to the managed database.
+- [ ] Migrations applied in order; RLS check returns zero rows.
+- [ ] CORS list exact, no wildcard.
+- [ ] GitHub OAuth app callback exact; Device flow enabled.
+- [ ] `/health` returns `{"status":"ok","service":"codle"}`.
+- [ ] Sign-in ends on `/dashboard`.
+- [ ] A scan survives a redeploy.
+- [ ] `CODLE_ALLOW_DEV_ANALYZE=false`.
+- [ ] `CODLE_ALLOW_REMOTE_LOCAL_AI=false`.
+- [ ] `CODLE_LOCAL_AI_ENABLED=false` on serverless.
+- [ ] Backups and a restore drill.
+- [ ] Error monitoring without secret values in the log.
 
 ## Rollback
 
-- Keep the previous image tag.
-- Run database migrations that are backward compatible.
-- Do not delete user data on rollback.
-- Rotate `CODLE_SECRET_KEY` only with a token migration plan; rotating it makes
-  stored GitHub tokens unreadable.
+- Vercel: Deployments → previous deployment → Promote to Production.
+- Migrations are additive; do not drop tables to roll back code.
+- Rotating `CODLE_SECRET_KEY` makes stored GitHub tokens and AI keys
+  unreadable. Users must reconnect.
+- Rotate a key immediately if it appears in a log, a commit or a screenshot.
 
 ## Current verification state
 
-The local backend, web build and extension compile were verified. No public
-deployment, hosted database, OAuth callback or extension-host run was verified.
+The local backend, the web build and the extension compile were verified in
+this workspace. The Vercel services configuration exists but was not deployed.
+No public deployment, hosted database or OAuth callback was verified here.

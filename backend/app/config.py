@@ -10,7 +10,11 @@ class Settings(BaseSettings):
     # It is OFF by default and must never be enabled in production.
     allow_dev_analyze: bool = False
     secret_key: str = "dev-secret-change-me"
+    # Local SQLite file (development and tests).
     db_path: str = "data/codle.db"
+    # PostgreSQL URL for every hosted deployment. Supabase: use the shared
+    # pooler on port 6543 with sslmode=require (transaction mode).
+    database_url: str = ""
     google_client_id: str = ""
     google_client_secret: str = ""
     # Project settings expose these as github_client_id / github_secret_key.
@@ -27,6 +31,15 @@ class Settings(BaseSettings):
     openai_model: str = "gpt-4o-mini"
     gemini_api_key: str = ""
     gemini_model: str = "gemini-flash-lite-latest"
+    # Local OpenAI-compatible inference (Ollama serves this at /v1).
+    local_ai_enabled: bool = True
+    local_ai_base_url: str = "http://127.0.0.1:11434/v1"
+    local_ai_model: str = ""
+    # A remote local-AI URL makes the server fetch a user-chosen host (SSRF).
+    allow_remote_local_ai: bool = False
+    # Trust X-Forwarded-For for client IP. Off by default: the header is
+    # client-controlled and can be spoofed to bypass rate limits.
+    trusted_proxy: bool = False
     # Comma-separated. In production this list is REQUIRED (no * fallback).
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000"
 

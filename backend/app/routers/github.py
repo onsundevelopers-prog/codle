@@ -13,7 +13,7 @@ from app import github, store
 from app.auth.service import create_access_token
 from app.config import settings
 from app.models import AuthResponse, GitHubScanRequest, UserProfile
-from app.rate_limit import check_github_scan_limits
+from app.rate_limit import check_github_scan_limits, client_ip
 from app.routers.auth import get_current_user
 
 router = APIRouter(prefix="/github", tags=["github"])
@@ -22,7 +22,29 @@ _CALLBACK_PATH = "/api/v1/github/callback"
 
 
 def _github_error(exc: github.GitHubError) -> HTTPException:
-    return HTTPException(status_code=exc.status_code, detail=exc.detail)
+    headers = {"Retry-After": str(exc.retry_after)} if exc.retry_after else None
+    return HTTPException(status_code=exc.status_code, detail=exc.detail, headers=headers)
+
+
+# Per-instance limits for the two unauthenticated GitHub endpoints. They stop a
+# script from minting device codes or hammering GitHub's token endpoint.
+_local_hits: dict[str, list[float]] = {}
+
+
+def _check_local_limit(
+    bucket: str, key: str, *, limit: int, window: float, detail: str
+) -> None:
+    now = time.monotonic()
+    name = f"{bucket}:{key}"
+    hits = [t for t in _local_hits.get(name, []) if now - t < window]
+    if len(hits) >= limit:
+        raise HTTPException(
+            status_code=429, detail=detail, headers={"Retry-After": "60"}
+        )
+    hits.append(now)
+    if len(_local_hits) > 5000:
+        _local_hits.clear()
+    _local_hits[name] = hits
 
 
 def _allowed_origins() -> set[str]:
@@ -104,9 +126,16 @@ async def oauth_callback(
 
 
 @router.get("/device/start")
-async def device_start() -> dict:
+async def device_start(request: Request) -> dict:
     """Return a short code for github.com/login/device. No redirect back to
     this app, so a private preview host cannot answer a 403."""
+    _check_local_limit(
+        "device-start",
+        client_ip(request),
+        limit=30,
+        window=600,
+        detail="Too many GitHub sign-in attempts. Wait a few minutes and try again.",
+    )
     try:
         return await github.device_start()
     except github.GitHubError as exc:
@@ -114,7 +143,18 @@ async def device_start() -> dict:
 
 
 @router.get("/device/poll")
-async def device_poll(device_code: str = Query(min_length=10, max_length=200)) -> dict:
+async def device_poll(
+    request: Request, device_code: str = Query(min_length=10, max_length=200)
+) -> dict:
+    # Key the poll cap by device code, not by IP: behind Vercel every request
+    # can share one proxy address, and a per-IP cap would block real users.
+    _check_local_limit(
+        "device-poll",
+        device_code,
+        limit=300,
+        window=600,
+        detail="Too many GitHub sign-in polls. Wait a minute and try again.",
+    )
     now = time.monotonic()
     last = _device_last_poll.get(device_code)
     if last is not None and now - last < _DEVICE_MIN_INTERVAL:
@@ -156,8 +196,20 @@ async def github_status(user: UserProfile = Depends(get_current_user)) -> dict:
 
 @router.post("/disconnect", status_code=204)
 async def disconnect(user: UserProfile = Depends(get_current_user)) -> None:
-    """Remove the stored GitHub grant. A repeated request is safe."""
+    """Remove the stored GitHub grant. A repeated request is safe.
+
+    The stored row is deleted first, so a GitHub outage cannot leave the user
+    connected against their will. Revocation of the GitHub token is best effort
+    and never turns a successful disconnect into an error.
+    """
+    token: str | None = None
+    try:
+        token = github.connection_token(user.id)
+    except github.GitHubError:
+        token = None
     store.delete_github_connection(user.id)
+    if token:
+        await github.revoke_token(token)
     return None
 
 

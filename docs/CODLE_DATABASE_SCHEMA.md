@@ -1,6 +1,23 @@
 # Codle Database Schema
 
-## Current implementation: SQLite
+## Hosted schema (PostgreSQL)
+
+The canonical schema is `backend/app/schema_postgres.py`: nine tables, owner
+foreign keys, indexes, and Row Level Security enabled with no policy. The API
+applies it on first use. To apply or inspect it by hand:
+
+```bash
+backend/.venv/bin/python -m app.schema_postgres | psql "$CODLE_DATABASE_URL"
+```
+
+The schema was applied by `backend/test_postgres_backend.py` to a throwaway
+local PostgreSQL server, including a non-owner role that reads zero rows and
+cannot insert. It has **not** been applied to a hosted Supabase project.
+
+The older eight-file Supabase-Auth schema is not used. It is kept for reference
+in `docs/legacy/supabase-auth-schema/`; do not apply it to the Codle database.
+
+## Current local implementation: SQLite
 
 The local backend uses SQLite at `CODLE_DB_PATH` (default
 `backend/data/codle.db`). Foreign keys are enabled on every connection. The
@@ -162,8 +179,10 @@ must stay in a trusted server environment and must verify the caller first.
 
 ## Current limitations
 
-- No live PostgreSQL/Supabase Codle database exists.
-- RLS is not applied or tested.
+- No live Codle Supabase project is configured; the migrations are written and
+  tested locally only.
+- The backend still uses SQLite. It does not read or write the Supabase schema
+  yet, and the hosted ids (`auth.users` uuid) differ from the local text ids.
 - SQLite is single-node and not suitable for multi-tenant hosting.
 - Scan jobs are not queued.
 - No retention or deletion job exists beyond account cascade deletion.

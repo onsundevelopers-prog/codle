@@ -1,4 +1,4 @@
-"""AI-powered analysis layer — Gemini first, OpenAI as fallback.
+"""AI-powered analysis layer — user key, server key or a local model.
 
 Large files are reviewed in parallel hotspot chunks so bugs past the old
 8k-character window are still found. Normal (non-messy) code is reviewed
@@ -9,11 +9,20 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import uuid
 
-import httpx
-from openai import AsyncOpenAI
+logger = logging.getLogger(__name__)
 
+import httpx
+
+from app.ai_provider import (
+    AIConfig,
+    describe_provider_error,
+    gemini_headers,
+    gemini_url,
+    openai_client,
+)
 from app.analysis.chunks import Chunk, build_chunks
 from app.analysis.fix_sanitize import line_at, sanitize_fix_code
 from app.analysis.fix_verify import verify_fix
@@ -215,12 +224,9 @@ def _http_client() -> httpx.AsyncClient:
 
 
 async def _run_gemini_chunk(
-    chunk: Chunk, language: str, file_path: str, file_content: str
+    chunk: Chunk, language: str, file_path: str, file_content: str, cfg: AIConfig
 ) -> list[CodeIssue]:
-    url = (
-        "https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{settings.gemini_model}:generateContent?key={settings.gemini_api_key}"
-    )
+    url = gemini_url(cfg.model)
     prompt = (
         f"{SYSTEM_PROMPT}\n\n"
         f"Language: {language}\nFile: {file_path}\n"
@@ -239,12 +245,16 @@ async def _run_gemini_chunk(
     }
 
     try:
-        resp = await _http_client().post(url, json=body)
+        resp = await _http_client().post(
+            url, json=body, headers=gemini_headers(cfg.api_key)
+        )
         resp.raise_for_status()
         payload = resp.json()
         text = payload["candidates"][0]["content"]["parts"][0]["text"]
         data = json.loads(_strip_fences(text))
-    except Exception:
+    except Exception as exc:
+        # The message can contain the request URL; never log a live key.
+        logger.warning("Gemini chunk failed: %s", describe_provider_error(exc, cfg.api_key))
         return []
 
     return _parse_issues(
@@ -256,12 +266,12 @@ async def _run_gemini_chunk(
 
 
 async def _run_openai_chunk(
-    chunk: Chunk, language: str, file_path: str, file_content: str
+    chunk: Chunk, language: str, file_path: str, file_content: str, cfg: AIConfig
 ) -> list[CodeIssue]:
-    client = AsyncOpenAI(api_key=settings.openai_api_key)
+    client = openai_client(cfg)
     try:
         response = await client.chat.completions.create(
-            model=settings.openai_model,
+            model=cfg.model,
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {
@@ -279,7 +289,8 @@ async def _run_openai_chunk(
         )
         raw = response.choices[0].message.content or "{}"
         data = json.loads(raw)
-    except Exception:
+    except Exception as exc:
+        logger.warning("OpenAI chunk failed: %s", describe_provider_error(exc, cfg.api_key))
         return []
 
     return _parse_issues(
@@ -295,16 +306,24 @@ async def run_ai_analysis(
     language: str,
     file_path: str,
     focus_lines: list[int] | None = None,
+    ai: AIConfig | None = None,
 ) -> list[CodeIssue]:
-    if not settings.gemini_api_key and not settings.openai_api_key:
+    if ai is None:
+        if settings.gemini_api_key:
+            ai = AIConfig("gemini", settings.gemini_model, settings.gemini_api_key)
+        elif settings.openai_api_key:
+            ai = AIConfig("openai", settings.openai_model, settings.openai_api_key)
+        else:
+            return []
+    if ai.provider in ("gemini", "openai") and not ai.api_key:
         return []
 
     chunks = build_chunks(content, focus_lines=focus_lines)
     if not chunks:
         return []
 
-    runner = _run_gemini_chunk if settings.gemini_api_key else _run_openai_chunk
-    tasks = [runner(chunk, language, file_path, content) for chunk in chunks]
+    runner = _run_gemini_chunk if ai.provider == "gemini" else _run_openai_chunk
+    tasks = [runner(chunk, language, file_path, content, ai) for chunk in chunks]
 
     # Don't let one slow chunk block everything — gather with return_exceptions
     results = await asyncio.gather(*tasks, return_exceptions=True)

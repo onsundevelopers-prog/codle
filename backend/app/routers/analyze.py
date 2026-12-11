@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Header, HTTPException, Request
 
+from app.ai_provider import resolve_ai
 from app.analysis.fix_verify import verify_content
 from app.analysis.repair import repair_broken_fix
 from app.analysis.service import analyze_code
@@ -42,9 +43,12 @@ async def analyze(
     authorization: str = Header(default=""),
 ):
     user = _resolve_user(authorization)
-    want_ai = user.plan in ("pro", "team") or settings.env == "development"
+    ai = await resolve_ai(None if user.id == "dev" else user.id)
+    plan_allows_ai = user.plan in ("pro", "team") or settings.env == "development"
+    # A user's own key or a local model does not depend on the Codle plan.
+    want_ai = plan_allows_ai or (ai is not None and ai.source == "user")
     use_ai = check_analyze_limits(http_request, user.id, want_ai=want_ai)
-    return await analyze_code(request, use_ai=use_ai)
+    return await analyze_code(request, use_ai=use_ai, ai=ai)
 
 
 @router.post("/verify", response_model=VerifyResponse)
@@ -66,7 +70,8 @@ async def repair(
 ):
     """When Accept breaks the file, generate a verified working repair
     (may add imports / define missing vars / fix DB config) — no user click."""
-    _resolve_user(authorization)
+    user = _resolve_user(authorization)
+    ai = await resolve_ai(None if user.id == "dev" else user.id)
     result = await repair_broken_fix(
         content=request.content,
         language=request.language,
@@ -76,6 +81,7 @@ async def repair(
         message=request.message,
         failed_fix=request.failed_fix,
         error=request.error,
+        ai=ai,
     )
     if not result:
         return RepairResponse()
