@@ -327,6 +327,13 @@ failure, fix it and redeploy.
 
 ## 9. Troubleshooting
 
+**Start here.** Open `https://<domain>/api/v1/status`. It returns booleans for
+`database.configured`, `database.reachable`, `session.secret_key_ok`,
+`github.configured` and each AI provider, plus an `issues` list that names the
+missing variable. It never returns a value, so it is safe to open without a
+session. The login page shows the same list and disables sign-in while the
+list is not empty.
+
 | Symptom | Cause | Fix |
 | --- | --- | --- |
 | 403 on a preview URL | The preview gate allows only the link from the Browser panel, or a header or CSP check rejects the request. It is not Codle. | Use the link from the Browser panel. Use the device flow: GitHub never redirects back, so the gate cannot answer 403. |

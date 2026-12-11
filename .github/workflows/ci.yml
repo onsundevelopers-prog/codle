@@ -40,6 +40,13 @@ jobs:
           CODLE_SECRET_KEY: ci-secret-not-production-for-tests
           CODLE_DB_PATH: ${{ runner.temp }}/codle-github.db
         run: python test_github_backend.py
+      - name: Public setup status tests
+        working-directory: backend
+        env:
+          CODLE_ENV: development
+          CODLE_SECRET_KEY: ci-secret-not-production-for-tests
+          CODLE_DB_PATH: ${{ runner.temp }}/codle-status.db
+        run: python test_status_backend.py
 
   postgres:
     runs-on: ubuntu-latest
