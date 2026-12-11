@@ -29,7 +29,7 @@ def _is_local_url(value: str) -> bool:
 
 
 def _check_production_config() -> list[str]:
-    """Raise unless the production settings are complete and safe."""
+    """Return the CORS allowlist, or raise when production is incomplete."""
     origins = settings.cors_origin_list
     if not origins:
         raise SetupError(
@@ -71,24 +71,33 @@ def _check_production_config() -> list[str]:
     return origins
 
 
-def create_app() -> FastAPI:
-    """The real application. Raises SetupError when production is incomplete."""
-    app = FastAPI(
-        title="Codle API",
-        description="Real-time AI code quality analysis",
-        version="0.1.0",
-    )
+# The instance is module level and unconditional: the Vercel Python builder
+# looks for it in app/main.py.
+app = FastAPI(
+    title="Codle API",
+    description="Real-time AI code quality analysis",
+    version="0.1.0",
+)
 
-    if settings.is_production:
+if settings.is_production:
+    try:
         origins = _check_production_config()
-    else:
-        # Local extension + Vite landing page
-        origins = settings.cors_origin_list or [
-            "http://localhost:5173",
-            "http://127.0.0.1:5173",
-            "http://localhost:3000",
-        ]
+        configured = True
+    except SetupError as exc:
+        # Fail closed: no real route is served. The log names variables only.
+        logger.error("Refusing to serve API routes: %s", exc)
+        origins = settings.cors_origin_list
+        configured = False
+else:
+    # Local extension + Vite landing page
+    origins = settings.cors_origin_list or [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:3000",
+    ]
+    configured = True
 
+if configured:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=origins,
@@ -142,17 +151,10 @@ def create_app() -> FastAPI:
         """Liveness only: the process can answer, the database is not checked."""
         return {"status": "ok", "service": "codle"}
 
-    return app
-
-
-def create_setup_app() -> FastAPI:
-    """A read-only page for an incomplete production deployment.
-
-    Every real route answers 503, so no data is served and no database is
-    touched. /health and /api/v1/status still answer, so the deployment
-    explains itself instead of returning a blank function error.
-    """
-    app = FastAPI(title="Codle API (setup required)", version="0.1.0")
+else:
+    # A read-only setup page. Every real route answers 503, so no data is
+    # served and no database is touched, but the deployment explains itself
+    # instead of returning a blank function error.
     app.include_router(status.router, prefix="/api/v1")
 
     @app.get("/health")
@@ -172,13 +174,3 @@ def create_setup_app() -> FastAPI:
     )
     async def not_configured(path: str):
         return JSONResponse(status_code=503, content={"detail": SETUP_DETAIL})
-
-    return app
-
-
-try:
-    app = create_app()
-except SetupError as exc:
-    # Fail closed: no real route is served. The reason names variables only.
-    logger.error("Refusing to serve API routes: %s", exc)
-    app = create_setup_app()
