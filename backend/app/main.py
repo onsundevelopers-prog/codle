@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 
 from app import store
 from app.config import settings
-from app.routers import ai, analyze, auth, github, schema
+from app.routers import ai, analyze, auth, github, schema, status
 
 logger = logging.getLogger("codle.api")
 
@@ -87,6 +87,7 @@ app.include_router(ai.router, prefix="/api/v1")
 app.include_router(analyze.router, prefix="/api/v1")
 app.include_router(github.router, prefix="/api/v1")
 app.include_router(schema.router, prefix="/api/v1")
+app.include_router(status.router, prefix="/api/v1")
 
 
 @app.exception_handler(Exception)

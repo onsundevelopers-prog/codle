@@ -23,6 +23,42 @@ export function LoginPage() {
     if (readToken()) navigate("/dashboard", { replace: true });
   }, [navigate]);
 
+  // A broken deployment must explain itself. The public status endpoint says
+  // what is missing, with booleans only and no secrets.
+  const [setup, setSetup] = useState<{ ready: boolean; issues: string[] } | null>(null);
+  const [statusFailed, setStatusFailed] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 8000);
+    (async () => {
+      try {
+        const response = await fetch(`${API_URL}/status`, { signal: controller.signal });
+        if (!alive) return;
+        if (!response.ok) {
+          setStatusFailed(true);
+          return;
+        }
+        const body = (await response.json()) as {
+          sign_in_ready?: boolean;
+          issues?: string[];
+        };
+        if (!alive) return;
+        setSetup({ ready: Boolean(body.sign_in_ready), issues: body.issues ?? [] });
+      } catch {
+        if (alive) setStatusFailed(true);
+      } finally {
+        window.clearTimeout(timeout);
+      }
+    })();
+    return () => {
+      alive = false;
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
+  }, []);
+
   async function startRedirect() {
     const origin = encodeURIComponent(window.location.origin);
     const response = await fetch(`${API_URL}/github/start?origin=${origin}`);
@@ -158,6 +194,27 @@ export function LoginPage() {
           this browser a Codle session. It never puts a GitHub token in the browser.
         </p>
 
+        {statusFailed && (
+          <p className="mt-6 rounded-md border border-amber-500/30 bg-amber-500/[0.06] p-3 text-sm text-amber-200">
+            The Codle API did not answer. Open <code>/api/v1/status</code> on the server to see
+            what is missing.
+          </p>
+        )}
+
+        {setup && !setup.ready && (
+          <div className="mt-6 rounded-md border border-amber-500/30 bg-amber-500/[0.06] p-4 text-sm text-amber-100">
+            <p className="font-medium">This deployment is not ready for sign-in.</p>
+            {setup.issues.length > 0 && (
+              <ul className="mt-2 list-disc space-y-1 pl-5 text-amber-200">
+                {setup.issues.map((issue) => (
+                  <li key={issue}>{issue}</li>
+                ))}
+              </ul>
+            )}
+            <p className="mt-2 text-amber-200/80">Fix these on the server, then reload this page.</p>
+          </div>
+        )}
+
         {device && verifyUrl ? (
           <div className="mt-7 rounded-md border border-white/[0.12] bg-white/[0.03] p-4">
             <p className="text-sm text-neutral-300">Open GitHub and enter this code:</p>
@@ -188,10 +245,14 @@ export function LoginPage() {
           <button
             type="button"
             onClick={startGithub}
-            disabled={starting}
+            disabled={starting || (setup !== null && !setup.ready)}
             className="mt-7 inline-flex h-11 w-full items-center justify-center rounded-md bg-white px-5 text-sm font-medium text-black transition-colors hover:bg-neutral-200 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {starting ? "Opening GitHub…" : "Continue with GitHub"}
+            {setup && !setup.ready
+              ? "Sign-in unavailable"
+              : starting
+                ? "Opening GitHub…"
+                : "Continue with GitHub"}
           </button>
         )}
 
