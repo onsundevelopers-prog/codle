@@ -7,6 +7,7 @@ A broken deployment should explain itself here and on the login page.
 
 from __future__ import annotations
 
+import asyncio
 import os
 
 from fastapi import APIRouter
@@ -20,10 +21,36 @@ router = APIRouter(prefix="/status", tags=["status"])
 _SECRET_PLACEHOLDER = "dev-secret-change-me"
 _MIN_SECRET_LENGTH = 32
 
+# The login page gives up after 8 seconds. A hung database (a dead pooler, a
+# wrong port) would hold a plain ping until psycopg stops after about 20
+# seconds, and the page would say "the API did not answer" instead of naming
+# the missing setting. This limit keeps the answer quick.
+DB_CHECK_TIMEOUT_SECONDS = 3.0
+
 
 def _secret_key_ok() -> bool:
     key = settings.secret_key or ""
     return key != _SECRET_PLACEHOLDER and len(key) >= _MIN_SECRET_LENGTH
+
+
+def _ping_quietly() -> bool:
+    """Ping from a worker thread. A late failure stays in that thread."""
+    try:
+        store.ping()
+        return True
+    except Exception:
+        return False
+
+
+async def _database_reachable() -> bool:
+    """Ping with a hard limit, so a hung database cannot stall this page."""
+    try:
+        return await asyncio.wait_for(
+            asyncio.to_thread(_ping_quietly), timeout=DB_CHECK_TIMEOUT_SECONDS
+        )
+    except Exception:
+        # Timeout, cancellation or a broken thread: all mean "no answer".
+        return False
 
 
 @router.get("")
@@ -35,11 +62,11 @@ async def status() -> dict:
     hosted = settings.is_production or bool(os.environ.get("VERCEL"))
     postgres = db.is_postgres()
     database_configured = postgres or not hosted
-    try:
-        store.ping()
-        database_reachable = True
-    except Exception:
-        database_reachable = False
+    # Do not touch the database when it is not configured: there is nothing to
+    # learn, and a hosted function must not wait on a local file it cannot use.
+    database_reachable = (
+        await _database_reachable() if database_configured else False
+    )
 
     secret_ok = _secret_key_ok()
     github_configured = bool(

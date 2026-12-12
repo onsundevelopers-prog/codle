@@ -332,7 +332,8 @@ failure, fix it and redeploy.
 `github.configured` and each AI provider, plus an `issues` list that names the
 missing variable. It never returns a value, so it is safe to open without a
 session. The login page shows the same list and disables sign-in while the
-list is not empty.
+list is not empty. The database check has a 3-second limit, so the endpoint
+still answers when the database hangs and the page shows the real issue.
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
