@@ -1,0 +1,141 @@
+.closing-call-to-action-root { isolation: isolate; }
+
+@keyframes codle-cta-drift {
+  0% { transform: translate3d(-1.5%, -1%, 0) scale(1); }
+  50% { transform: translate3d(1.2%, 1.6%, 0) scale(1.04); }
+  100% { transform: translate3d(-0.6%, 0.8%, 0) scale(1.01); }
+}
+
+@scope (.closing-call-to-action-root) {
+  :scope { box-sizing: border-box; }
+  :where(h2, p, ul) { margin: revert; padding: revert; }
+  :where(a) { color: inherit; }
+  * { box-sizing: border-box; }
+
+  .closing { padding: 100px 32px 72px; font-family: var(--font-sans); }
+  .cta-card {
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    min-height: 540px;
+    max-width: 1200px;
+    margin-inline: auto;
+    place-items: center;
+    overflow: hidden;
+    padding: 72px 24px;
+    border-radius: 24px;
+    background: #07100c;
+    color: #fff;
+    box-shadow: 0 40px 90px -60px rgba(3, 14, 10, 0.8);
+  }
+  .cta-aurora {
+    position: absolute;
+    inset: -22%;
+    z-index: -2;
+    background:
+      radial-gradient(38% 42% at 26% 24%, rgba(91, 227, 176, 0.34), transparent 62%),
+      radial-gradient(36% 42% at 76% 74%, rgba(14, 122, 90, 0.62), transparent 64%),
+      radial-gradient(60% 56% at 50% 112%, rgba(91, 227, 176, 0.2), transparent 62%);
+    filter: blur(6px);
+    animation: codle-cta-drift 18s ease-in-out infinite alternate;
+  }
+  .cta-grid {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background-image:
+      linear-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255, 255, 255, 0.055) 1px, transparent 1px);
+    background-size: 44px 44px;
+    mask-image: radial-gradient(72% 72% at 50% 42%, #000 20%, transparent 78%);
+    pointer-events: none;
+  }
+
+  .cta-copy {
+    position: relative;
+    z-index: 2;
+    display: grid;
+    width: 100%;
+    max-width: 920px;
+    justify-items: center;
+    gap: 18px;
+    text-align: center;
+  }
+  .cta-mark {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+    padding: 5px 11px 5px 6px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.06);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: #cfe2d7;
+  }
+  .cta-mark b { color: #fff; font-weight: 500; }
+  .cta-copy h2 {
+    font-size: clamp(34px, 4.6vw, 58px);
+    font-weight: 400;
+    line-height: 1.02;
+    letter-spacing: -0.05em;
+    text-wrap: balance;
+  }
+  .cta-copy h2 span { display: block; color: rgba(255, 255, 255, 0.58); }
+  .cta-copy > p {
+    max-width: 600px;
+    color: rgba(233, 244, 238, 0.8);
+    font-size: clamp(15px, 1.35vw, 17px);
+    line-height: 1.6;
+    text-wrap: pretty;
+  }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 10px; }
+  .pill {
+    display: inline-flex;
+    height: 44px;
+    align-items: center;
+    justify-content: center;
+    padding: 0 22px;
+    border-radius: 999px;
+    font-size: 14.5px;
+    font-weight: 500;
+    line-height: 1;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: background-color 0.18s, transform 0.18s;
+  }
+  .pill:active { transform: translateY(1px); }
+  .primary { background: #fff; color: #08110e; }
+  .primary:hover { background: #d9eee2; }
+  .secondary {
+    background: rgba(255, 255, 255, 0.09);
+    color: #fff;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+    backdrop-filter: blur(10px);
+  }
+  .secondary:hover { background: rgba(255, 255, 255, 0.16); }
+  .cta-note {
+    margin-top: 14px;
+    color: rgba(255, 255, 255, 0.46);
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    letter-spacing: 0.08em;
+    line-height: 1.6;
+    text-transform: uppercase;
+  }
+
+  @media (max-width: 809px) {
+    .closing { padding: 64px 16px 56px; }
+    .cta-card { min-height: 480px; padding: 56px 20px; border-radius: 20px; }
+    .cta-copy h2 { font-size: clamp(32px, 9vw, 42px); }
+    .cta-copy h2 span { display: block; }
+    .cta-note { font-size: 8.5px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .cta-aurora { animation: none; }
+    .pill { transition: none; }
+  }
+}

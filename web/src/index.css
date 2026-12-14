@@ -1,5 +1,9 @@
 @import "tailwindcss";
 
+/* The Codle landing sections ship their own plain CSS. Keep Tailwind from
+   generating utilities for their class names (.hidden, .primary, .grid…). */
+@source not "./sections";
+
 @theme {
   --font-sans: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
