@@ -1,0 +1,225 @@
+/* Codle design system.
+   Loaded after the section styles. One palette, one type scale, one set of
+   controls for the whole landing page. */
+
+@font-face {
+  font-family: Geist;
+  src: url("/fonts/geist.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Geist Mono";
+  src: url("/fonts/geist-mono.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+.codle-site {
+  --c-ink: #0b0f0d;
+  --c-ink-soft: #1b241f;
+  --c-paper: #f5f7f3;
+  --c-surface: #ffffff;
+  --c-line: #e3e8e1;
+  --c-line-strong: #ccd6ce;
+  --c-muted: #59625b;
+  --c-muted-2: #8b948d;
+  --c-signal: #0e7a5a;
+  --c-signal-deep: #0a5c45;
+  --c-signal-bright: #5be3b0;
+  --c-signal-tint: #e8f5ee;
+  --c-code: #0b100e;
+  --c-code-line: #1e2a24;
+  --c-warn: #b4690e;
+  --font-sans: Geist, "Geist Fallback", ui-sans-serif, system-ui, -apple-system,
+    "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  background: var(--c-paper);
+  color: var(--c-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* The captured sections each paint their own white band. Codle uses one paper
+   canvas and lets the content make the bands. */
+.codle-site [class$="-root"] {
+  background-color: var(--c-paper);
+  color: var(--c-ink);
+}
+
+.codle-site ::selection {
+  background: #bff3dd;
+  color: #06251b;
+}
+
+.codle-site :where(a, button, input, textarea, select):focus-visible {
+  outline: 2px solid var(--c-signal);
+  outline-offset: 3px;
+}
+
+html:has(.codle-site) {
+  scroll-behavior: smooth;
+  background: #f5f7f3;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:has(.codle-site) {
+    scroll-behavior: auto;
+  }
+}
+
+/* Anchor targets clear the fixed header. */
+.codle-site [id] {
+  scroll-margin-top: 92px;
+}
+
+/* Shared typographic parts. */
+.cd-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--c-muted);
+}
+
+.cd-eyebrow::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  background: var(--c-signal);
+  box-shadow: 0 0 0 3px rgba(14, 122, 90, 0.12);
+}
+
+.cd-display {
+  margin: 0;
+  font-size: clamp(34px, 4.6vw, 60px);
+  font-weight: 400;
+  line-height: 1.02;
+  letter-spacing: -0.045em;
+  text-wrap: balance;
+}
+
+.cd-display em {
+  font-style: normal;
+  color: var(--c-muted-2);
+}
+
+.cd-lede {
+  margin: 0;
+  font-size: clamp(15.5px, 1.35vw, 17px);
+  line-height: 1.6;
+  color: var(--c-muted);
+  text-wrap: pretty;
+}
+
+.cd-mono {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+
+/* Shared buttons. */
+.cd-btn {
+  display: inline-flex;
+  height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 999px;
+  font-family: var(--font-sans);
+  font-size: 14.5px;
+  font-weight: 500;
+  letter-spacing: -0.005em;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.18s cubic-bezier(0.2, 0.7, 0.2, 1),
+    transform 0.18s cubic-bezier(0.2, 0.7, 0.2, 1),
+    box-shadow 0.18s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.cd-btn:active {
+  transform: translateY(1px);
+}
+
+.cd-btn--signal {
+  background: var(--c-signal);
+  color: #fff;
+  box-shadow: 0 8px 20px -10px rgba(14, 122, 90, 0.65);
+}
+
+.cd-btn--signal:hover {
+  background: var(--c-signal-deep);
+}
+
+.cd-btn--ink {
+  background: var(--c-ink);
+  color: #fff;
+}
+
+.cd-btn--ink:hover {
+  background: #24322b;
+}
+
+.cd-btn--ghost {
+  color: var(--c-ink);
+  box-shadow: inset 0 0 0 1px var(--c-line-strong);
+  background: transparent;
+}
+
+.cd-btn--ghost:hover {
+  background: rgba(11, 15, 13, 0.04);
+}
+
+.cd-btn--sm {
+  height: 34px;
+  padding: 0 14px;
+  font-size: 12.5px;
+}
+
+.cd-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  line-height: 1;
+  text-transform: uppercase;
+  text-decoration: none;
+  color: var(--c-ink);
+}
+
+.cd-link svg {
+  width: 15px;
+  height: 15px;
+  transition: transform 0.2s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.cd-link:hover svg {
+  transform: translateX(3px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cd-link svg,
+  .cd-btn {
+    transition: none;
+  }
+}
