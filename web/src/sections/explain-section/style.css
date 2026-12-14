@@ -124,7 +124,8 @@
   }
 
   .explain-suggest {
-    margin: 4px 16px 16px;
+    /* Leave room for the explanation card that overlaps the window below. */
+    margin: 4px 16px 50px;
     padding: 11px 14px 12px;
     border: 1px solid #27483a;
     border-radius: 10px;
@@ -516,7 +517,7 @@
     }
 
     .explain-suggest {
-      margin: 4px 10px 12px;
+      margin: 4px 10px 34px;
       padding: 10px 11px;
     }
 
@@ -585,6 +586,10 @@
 
     .cd-bar-tabs {
       display: none;
+    }
+
+    .explain-suggest {
+      margin-bottom: 26px;
     }
 
     .explain-why {
