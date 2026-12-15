@@ -64,8 +64,9 @@ $installerProcess = Start-Process -FilePath $Installer -ArgumentList "/S" -PassT
 Assert-Condition ($installerProcess.ExitCode -eq 0) "The installer exited with code $($installerProcess.ExitCode)."
 
 # A one-click install can launch the app. Stop it before checking or uninstalling.
+Start-Sleep -Seconds 3
 Stop-CodleProcesses
-Start-Sleep -Seconds 2
+Start-Sleep -Seconds 1
 
 $deadline = (Get-Date).AddSeconds(30)
 while (-not (Find-UninstallKey) -and (Get-Date) -lt $deadline) {
@@ -87,6 +88,7 @@ if ($uninstallString.StartsWith('"')) {
 Assert-Condition (Test-Path -LiteralPath $uninstaller) "The uninstaller was not found: $uninstaller"
 
 $installDir = [string]$key.InstallLocation
+if ($installDir) { $installDir = $installDir.Trim('"') }
 if (-not $installDir) {
   $installDir = Split-Path -Parent $uninstaller
 }
