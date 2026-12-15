@@ -14,7 +14,7 @@
     "dist:win": "npm run build && node scripts/check-core.mjs && electron-builder --win nsis",
     "smoke:win": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/smoke-install.ps1",
     "dist:linux": "npm run build && electron-builder --linux AppImage",
-    "test": "node --import tsx --test tests/vscode.test.ts tests/jsxFix.test.ts tests/changes.test.ts tests/scanner.test.ts tests/typescript.test.ts tests/rules.test.ts tests/checks.test.ts tests/backend.test.ts"
+    "test": "node --import tsx --test tests/vscode.test.ts tests/jsxFix.test.ts tests/changes.test.ts tests/scanner.test.ts tests/typescript.test.ts tests/rules.test.ts tests/checks.test.ts tests/backend.test.ts tests/assistant.test.ts"
   },
   "dependencies": {
     "chokidar": "^3.6.0",

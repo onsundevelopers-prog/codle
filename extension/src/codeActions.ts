@@ -1,10 +1,12 @@
 import * as vscode from "vscode";
 import { DiagnosticsManager } from "./diagnostics";
+import { canApplyFix } from "./fixPolicy";
 
 /**
  * Quick Fix actions backed by real Codle issues. The action delegates to the
  * existing safe-apply command, so the edit still goes through snapshot,
- * verification and rollback.
+ * verification and rollback. Findings without a real fix (including
+ * comment-only markers) do not offer a Quick Fix.
  */
 export function registerCodeActions(
   context: vscode.ExtensionContext,
@@ -14,7 +16,7 @@ export function registerCodeActions(
     provideCodeActions(document, range) {
       const issue = diagnostics.issueAt(document.uri, range.start);
       const issueRange = issue ? diagnostics.getRange(issue.id) : undefined;
-      if (!issue || !issueRange || issue.fix_code === null || issue.fix_code === undefined) {
+      if (!issue || !issueRange || !canApplyFix(issue)) {
         return [];
       }
 

@@ -103,6 +103,7 @@ export function FeaturedCrmDemoSection({
   className,
 }: FeaturedCrmDemoSectionProps) {
   const focusScan = selectedScan ?? latestScan ?? null;
+  const hasFindings = Array.isArray(focusScan?.findings);
   const findings = focusScan?.findings ?? [];
   const critical = findings.filter((finding) => finding.severity.toLowerCase() === "critical").length;
   const warning = findings.filter((finding) => finding.severity.toLowerCase() === "warning").length;
@@ -226,10 +227,10 @@ export function FeaturedCrmDemoSection({
                 <p
                   className={cn(
                     "mt-2 text-2xl font-medium tracking-tight",
-                    critical > 0 ? "text-red-300" : "text-white"
+                    hasFindings && critical > 0 ? "text-red-300" : "text-white"
                   )}
                 >
-                  {critical}
+                  {hasFindings ? critical : "—"}
                 </p>
               </div>
             </div>
@@ -300,9 +301,9 @@ export function FeaturedCrmDemoSection({
           <StatCard
             icon={<TriangleAlert className="size-4" />}
             label="Open findings"
-            value={focusScan?.findings ? critical + warning : "—"}
+            value={hasFindings ? findings.length : "—"}
             detail={
-              focusScan?.findings
+              hasFindings
                 ? `${critical} critical · ${warning} warning${warning === 1 ? "" : "s"}`
                 : "Open a scan to inspect"
             }

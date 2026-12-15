@@ -24,6 +24,16 @@ interface AssistantResponse {
   model: string;
 }
 
+/**
+ * The answer plus the in-memory file drafts for any proposed change. The
+ * drafts stay out of the IPC payload (the renderer only needs the change id)
+ * and out of the project until the user approves the diff.
+ */
+export interface AssistantResult {
+  answer: AssistantAnswer;
+  drafts: ChangeDraft["files"] | null;
+}
+
 export class AssistantService {
   constructor(
     private readonly core: () => BackendSupervisor,
@@ -35,7 +45,7 @@ export class AssistantService {
     project: ProjectRecord,
     intelligence: ProjectIntelligence,
     request: AssistantAskRequest,
-  ): Promise<AssistantAnswer> {
+  ): Promise<AssistantResult> {
     const absolute = resolveInside(project.root, request.filePath);
     let content: string;
     try {
@@ -74,8 +84,9 @@ export class AssistantService {
     });
 
     let change = null;
+    let drafts: ChangeDraft["files"] | null = null;
     if (response.changes.length > 0) {
-      const drafts: ChangeDraft["files"] = [];
+      const proposedDrafts: ChangeDraft["files"] = [];
       for (const proposed of response.changes) {
         const target = resolveInside(project.root, proposed.path);
         let before = "";
@@ -87,7 +98,7 @@ export class AssistantService {
         if (proposed.path === request.filePath && before !== content) {
           throw new Error("The file changed while the assistant was answering. Try again.");
         }
-        drafts.push({
+        proposedDrafts.push({
           path: proposed.path,
           before,
           after: proposed.content,
@@ -102,15 +113,19 @@ export class AssistantService {
           `Proposed by ${response.provider}/${response.model}`,
         source: "assistant",
         confidence: "suggested",
-        files: drafts,
+        files: proposedDrafts,
       });
+      drafts = proposedDrafts;
     }
 
     return {
-      answer: response.answer,
-      provider: response.provider,
-      model: response.model,
-      change,
+      answer: {
+        answer: response.answer,
+        provider: response.provider,
+        model: response.model,
+        change,
+      },
+      drafts,
     };
   }
 }

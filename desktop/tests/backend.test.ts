@@ -12,11 +12,16 @@ test("starts the real Python core with a local token and answers analyze", async
     process.platform === "win32"
       ? path.join(backendDir, ".venv", "Scripts", "python.exe")
       : path.join(backendDir, ".venv", "bin", "python");
-  const python = fs.existsSync(venv)
-    ? venv
-    : process.platform === "win32"
-      ? "python"
-      : "python3";
+  // An explicit CODLE_PYTHON wins (CI sets it); otherwise use the local
+  // virtualenv when present, then the platform default interpreter.
+  const configured = process.env.CODLE_PYTHON?.trim();
+  const python =
+    configured ||
+    (fs.existsSync(venv)
+      ? venv
+      : process.platform === "win32"
+        ? "python"
+        : "python3");
   if (!fs.existsSync(path.join(backendDir, "app", "main.py"))) {
     console.log("SKIP backend integration: backend folder is missing");
     return;

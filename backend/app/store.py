@@ -78,6 +78,11 @@ def _sqlite_schema() -> str:
         column_number INTEGER NOT NULL DEFAULT 0,
         end_line INTEGER,
         end_column INTEGER,
+        evidence TEXT NOT NULL DEFAULT '',
+        explanation TEXT NOT NULL DEFAULT '',
+        impact TEXT NOT NULL DEFAULT '',
+        suggested_fix TEXT NOT NULL DEFAULT '',
+        best_action TEXT NOT NULL DEFAULT '',
         fingerprint TEXT NOT NULL,
         created_at TEXT NOT NULL
     );
@@ -167,11 +172,19 @@ def _ensure_schema(conn: db.Connection) -> None:
                 conn.execute(statement)
         else:
             conn.executescript(_sqlite_schema())
-            # Backfill the origin column for files created before it existed.
-            try:
-                conn.execute("ALTER TABLE oauth_states ADD COLUMN origin TEXT")
-            except Exception:
-                pass
+            # Backfill columns for files created before they existed.
+            for statement in (
+                "ALTER TABLE oauth_states ADD COLUMN origin TEXT",
+                "ALTER TABLE findings ADD COLUMN evidence TEXT NOT NULL DEFAULT ''",
+                "ALTER TABLE findings ADD COLUMN explanation TEXT NOT NULL DEFAULT ''",
+                "ALTER TABLE findings ADD COLUMN impact TEXT NOT NULL DEFAULT ''",
+                "ALTER TABLE findings ADD COLUMN suggested_fix TEXT NOT NULL DEFAULT ''",
+                "ALTER TABLE findings ADD COLUMN best_action TEXT NOT NULL DEFAULT ''",
+            ):
+                try:
+                    conn.execute(statement)
+                except Exception:
+                    pass
         conn.execute(
             "CREATE TABLE IF NOT EXISTS schema_migrations "
             "(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)"
@@ -410,8 +423,9 @@ def add_findings(scan_id: str, findings: list[dict[str, Any]]) -> None:
             """
             INSERT INTO findings
                 (id, scan_id, rule_id, severity, title, message, file_path, line,
-                 column_number, end_line, end_column, fingerprint, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 column_number, end_line, end_column, evidence, explanation, impact,
+                 suggested_fix, best_action, fingerprint, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             [
                 (
@@ -426,12 +440,25 @@ def add_findings(scan_id: str, findings: list[dict[str, Any]]) -> None:
                     f.get("column", 0),
                     f.get("end_line"),
                     f.get("end_column"),
+                    str(f.get("evidence") or ""),
+                    str(f.get("explanation") or ""),
+                    str(f.get("impact") or ""),
+                    str(f.get("suggested_fix") or ""),
+                    str(f.get("best_action") or ""),
                     f["fingerprint"],
                     now,
                 )
                 for f in findings
             ],
         )
+
+
+def _row_text(row: Any, key: str) -> str:
+    """Read an optional text column from a sqlite3.Row or a dict."""
+    try:
+        return str(row[key] or "")
+    except (KeyError, IndexError):
+        return ""
 
 
 def get_scan(user_id: str, scan_id: str) -> dict[str, Any] | None:
@@ -458,6 +485,11 @@ def get_scan(user_id: str, scan_id: str) -> dict[str, Any] | None:
             "column": f["column_number"],
             "end_line": f["end_line"],
             "end_column": f["end_column"],
+            "evidence": _row_text(f, "evidence"),
+            "explanation": _row_text(f, "explanation"),
+            "impact": _row_text(f, "impact"),
+            "suggested_fix": _row_text(f, "suggested_fix"),
+            "best_action": _row_text(f, "best_action"),
             "fingerprint": f["fingerprint"],
         }
         for f in findings

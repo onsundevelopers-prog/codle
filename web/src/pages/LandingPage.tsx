@@ -11,10 +11,10 @@ const nav = [
 ];
 
 const facts = [
-  ["Local", "Your code goes to the API you run, not to a hosted service."],
+  ["Local first", "The desktop app checks projects on your computer. Hosted scans read only the GitHub repository you authorize."],
   ["Rules", "Each finding names a rule, a file and a line. No AI required."],
   ["Checked", "A fix is written only after a syntax check. It rolls back on failure."],
-  ["Wide", "VS Code, the CLI, a desktop app and GitHub repository scans."],
+  ["Wide", "VS Code, a desktop app and the web dashboard with GitHub repository scans."],
 ];
 
 const capabilities = [
@@ -39,19 +39,19 @@ const capabilities = [
   {
     n: "04",
     title: "Scans more than one file",
-    text: "Scan a workspace folder, run the CLI, open the desktop app, or scan an authorized GitHub repository and parse SQL migrations in the web dashboard.",
+    text: "Scan a project folder in the desktop app or VS Code, or scan an authorized GitHub repository and parse SQL migrations in the web dashboard.",
     tag: "Local and web",
   },
 ];
 
 const limits = [
   {
-    title: "No hosted account service",
-    text: "The API and database run locally. The web dashboard needs a running backend; hosted billing and team features are not built.",
+    title: "No billing or team features",
+    text: "Pro and Team are not for sale. There is no checkout, shared rule set, team dashboard or review history shared between people.",
   },
   {
-    title: "No team standards",
-    text: "Shared rule sets, team dashboards and review history do not exist yet. One developer, one editor.",
+    title: "Scan limits",
+    text: "Hosted repository scans read at most 300 source files, 12 MB and stop after 240 seconds. A scan that reaches a limit says it is partial.",
   },
   {
     title: "No call graph or test coverage view",
@@ -67,7 +67,7 @@ const steps = [
   {
     n: "01",
     title: "Open a file",
-    text: "The extension sends the open file to your local Codle API. It checks the text against the rule set as you type.",
+    text: "The extension sends the open file to the Codle backend you choose: the hosted API by default, or a local API. It checks the text against the rule set as you type.",
   },
   {
     n: "02",
@@ -158,7 +158,7 @@ export function LandingPage() {
       <main>
         <section className="lp-hero" aria-labelledby="lp-title">
           <div className="lp-hero-copy">
-            <p className="cd-eyebrow">Rule-backed code review in VS Code</p>
+            <p className="cd-eyebrow">Rule-backed code review for VS Code, desktop and web</p>
             <h1 id="lp-title">
               See the problem.
               <br />
@@ -167,9 +167,9 @@ export function LandingPage() {
               <span>Apply the fix.</span>
             </h1>
             <p className="lp-lede">
-              Codle checks the file you are working on. It puts each finding in the Problems panel
-              with a rule id, says what can go wrong in one sentence, and applies a fix only after
-              the result passes a syntax check.
+              Codle checks the code you are working on. It shows each finding with a rule id and
+              says what can go wrong in one sentence. A fix is applied only after the result passes
+              a syntax check.
             </p>
             <div className="lp-hero-actions">
               <ShinyButton
@@ -184,7 +184,7 @@ export function LandingPage() {
               </a>
             </div>
             <p className="lp-fine">
-              Runs on your machine · No card · AI explanations are optional
+              Local-first · No card · AI explanations are optional
             </p>
           </div>
 
@@ -363,7 +363,7 @@ export function LandingPage() {
                 <li>Findings on the open file, in VS Code</li>
                 <li>Workspace scan with a set file limit</li>
                 <li>Fixes with syntax check and rollback</li>
-                <li>CLI and desktop build</li>
+                <li>Desktop app and hosted dashboard</li>
               </ul>
               <a className="cd-btn cd-btn--ink" href="/login">
                 Start free

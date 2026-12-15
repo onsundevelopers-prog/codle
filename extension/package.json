@@ -1,9 +1,14 @@
 {
   "name": "codle",
   "displayName": "Codle",
-  "description": "Grammarly for Software Engineering — real-time AI code quality",
-  "version": "0.1.0",
+  "description": "Rule-backed code review and safe fixes in VS Code, with GitHub sign-in",
+  "version": "0.2.0",
   "publisher": "codle",
+  "license": "UNLICENSED",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/onsundevelopers-prog/codle.git"
+  },
   "engines": {
     "vscode": "^1.85.0"
   },
@@ -52,8 +57,8 @@
       "properties": {
         "codle.backendUrl": {
           "type": "string",
-          "default": "http://127.0.0.1:8000",
-          "description": "Codle backend API URL"
+          "default": "https://codle-snowy.vercel.app",
+          "description": "Codle backend URL. Defaults to the hosted Codle API. Use http://127.0.0.1:8000 for a local backend."
         },
         "codle.debounceMs": {
           "type": "number",
@@ -121,6 +126,7 @@
     "vscode:prepublish": "npm run compile",
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
+    "test": "npm run compile && node --test test/deviceFlow.test.js test/fixPolicy.test.js",
     "lint": "eslint src --ext ts"
   },
   "devDependencies": {

@@ -30,6 +30,7 @@ import {
   errorMessage,
   isUnauthorized,
   readToken,
+  saveToken,
 } from "@/lib/api";
 
 type Profile = {
@@ -62,9 +63,20 @@ type Finding = {
   message: string;
   file_path: string;
   line: number;
+  column?: number;
   evidence?: string;
   explanation?: string;
+  impact?: string;
   suggested_fix?: string | null;
+  best_action?: string | null;
+};
+
+type Device = {
+  device_code: string;
+  user_code: string;
+  verification_uri: string;
+  interval?: number;
+  expires_in?: number;
 };
 
 type Scan = {
@@ -162,8 +174,10 @@ export function DashboardPage() {
   const [scan, setScan] = useState<Scan | null>(null);
   const [scanning, setScanning] = useState(false);
   const [connecting, setConnecting] = useState(false);
+  const [device, setDevice] = useState<Device | null>(null);
   const [disconnecting, setDisconnecting] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
+  const [deletingAccount, setDeletingAccount] = useState(false);
   const [reposLoading, setReposLoading] = useState(false);
   const [openingScanId, setOpeningScanId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -198,6 +212,22 @@ export function DashboardPage() {
       setGithub(status);
       setScans(scanHistory.scans);
       setSchemaScans(schemaHistory.scans);
+      const latest = scanHistory.scans[0];
+      if (latest) {
+        // The scan list omits findings. Load the latest scan detail so the
+        // overview shows real evidence and counts on first paint.
+        try {
+          const detail = await api<Scan>(`/github/scans/${latest.id}`, token);
+          setScan((current) => current ?? detail);
+        } catch (err) {
+          if (isUnauthorized(err)) {
+            clearToken();
+            navigate("/login", { replace: true });
+            return;
+          }
+          // Keep the list usable. Opening the scan later retries this request.
+        }
+      }
       if (status.connected) {
         setReposLoading(true);
         try {
@@ -254,22 +284,131 @@ export function DashboardPage() {
     }
   }
 
+  async function deleteAccount() {
+    if (!token) return;
+    const confirmed = window.confirm(
+      "Delete your Codle account and all saved scans, findings, AI settings and the GitHub grant? This cannot be undone."
+    );
+    if (!confirmed) return;
+    setDeletingAccount(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await api<void>("/auth/me", token, { method: "DELETE" });
+      clearToken();
+      navigate("/login", { replace: true });
+    } catch (err) {
+      setError(errorMessage(err, "The account could not be deleted."));
+      setDeletingAccount(false);
+    }
+  }
+
   async function connectGithub() {
     if (!token) return;
     setConnecting(true);
     setError(null);
+    setNotice(null);
     try {
+      // Prefer the device flow: GitHub never redirects back to the app, so it
+      // works on every host and does not depend on a callback URL match.
+      const response = await fetch(`${API_URL}/github/device/start`);
+      let body: Partial<Device> = {};
+      try {
+        body = (await response.json()) as Partial<Device>;
+      } catch {
+        body = {};
+      }
+      if (response.ok && body.device_code && body.user_code && body.verification_uri) {
+        setDevice(body as Device);
+        setConnecting(false);
+        return;
+      }
+      // Device flow is off for this GitHub app. Fall back to the redirect flow.
       const origin = encodeURIComponent(window.location.origin);
-      const response = await fetch(`${API_URL}/github/start?origin=${origin}`);
-      if (!response.ok) throw new Error(`GitHub sign-in could not start (${response.status}).`);
-      const body = (await response.json()) as { authorize_url?: string };
-      if (!body.authorize_url) throw new Error("GitHub sign-in URL is missing.");
-      window.location.assign(body.authorize_url);
+      const start = await fetch(`${API_URL}/github/start?origin=${origin}`);
+      const startBody = (await start.json().catch(() => ({}))) as {
+        authorize_url?: string;
+        detail?: string;
+      };
+      if (!start.ok || !startBody.authorize_url) {
+        throw new Error(startBody.detail ?? `GitHub sign-in could not start (${start.status}).`);
+      }
+      window.location.assign(startBody.authorize_url);
     } catch (err) {
       setError(errorMessage(err, "GitHub sign-in could not start."));
       setConnecting(false);
     }
   }
+
+  // Wait for the GitHub device approval, then replace the session and reload.
+  useEffect(() => {
+    if (!device) return;
+    let stopped = false;
+    let timer: number | undefined;
+    const interval = Math.max(5, device.interval ?? 5) * 1000;
+    const deviceCode = device.device_code;
+    const expiresAt = Date.now() + (device.expires_in ?? 900) * 1000;
+
+    async function poll() {
+      if (stopped) return;
+      if (Date.now() > expiresAt) {
+        stopped = true;
+        setDevice(null);
+        setConnecting(false);
+        setError("The GitHub code expired. Select Connect GitHub again for a new code.");
+        return;
+      }
+      let response: Response;
+      try {
+        response = await fetch(
+          `${API_URL}/github/device/poll?device_code=${encodeURIComponent(deviceCode)}`
+        );
+      } catch {
+        // A network drop is not a denial. Try again on the next tick.
+        if (!stopped) timer = window.setTimeout(poll, interval);
+        return;
+      }
+      if (stopped) return;
+      let body: { access_token?: string; detail?: string; status?: string } = {};
+      try {
+        body = (await response.json()) as typeof body;
+      } catch {
+        body = {};
+      }
+      if (stopped) return;
+      if (body.access_token) {
+        stopped = true;
+        setDevice(null);
+        setConnecting(false);
+        saveToken(body.access_token);
+        // Reload so every section (repositories, history, AI settings) reads
+        // the refreshed session and the new GitHub connection.
+        window.location.reload();
+        return;
+      }
+      if (!response.ok) {
+        stopped = true;
+        setDevice(null);
+        setConnecting(false);
+        setError(body.detail ?? `GitHub sign-in failed (HTTP ${response.status}).`);
+        return;
+      }
+      if (!body.status) {
+        stopped = true;
+        setDevice(null);
+        setConnecting(false);
+        setError("The server sent an unexpected reply. Try again.");
+        return;
+      }
+      timer = window.setTimeout(poll, interval);
+    }
+
+    timer = window.setTimeout(poll, interval);
+    return () => {
+      stopped = true;
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [device]);
 
   async function disconnectGithub() {
     if (!token) return;
@@ -631,14 +770,50 @@ export function DashboardPage() {
                           Authorize Codle to list repositories and scan real source. The GitHub
                           grant is stored on the backend, never in this browser.
                         </p>
-                        <ShinyButton
-                          size="sm"
-                          className="mt-5"
-                          onClick={() => void connectGithub()}
-                          disabled={connecting}
-                        >
-                          {connecting ? "Opening GitHub…" : "Connect GitHub"}
-                        </ShinyButton>
+                        {device ? (
+                          <div className="mt-5 rounded-xl border border-white/[0.1] bg-white/[0.03] p-4">
+                            <p className="text-sm text-neutral-300">Open GitHub and enter this code:</p>
+                            <p className="mt-2 select-all font-mono text-2xl tracking-[0.2em] text-white">
+                              {device.user_code}
+                            </p>
+                            <a
+                              href={
+                                device.verification_uri.startsWith("http")
+                                  ? device.verification_uri
+                                  : `https://${device.verification_uri}`
+                              }
+                              target="_blank"
+                              rel="noreferrer"
+                              className="mt-3 inline-flex text-sm text-white underline underline-offset-4"
+                            >
+                              Open GitHub device page
+                            </a>
+                            <p className="mt-3 text-xs leading-relaxed text-white/55">
+                              This panel updates by itself after you approve the code. The
+                              code expires in about 15 minutes.
+                            </p>
+                            <GlassButton
+                              variant="ghost"
+                              size="sm"
+                              className="mt-3"
+                              onClick={() => {
+                                setDevice(null);
+                                setConnecting(false);
+                              }}
+                            >
+                              Cancel
+                            </GlassButton>
+                          </div>
+                        ) : (
+                          <ShinyButton
+                            size="sm"
+                            className="mt-5"
+                            onClick={() => void connectGithub()}
+                            disabled={connecting}
+                          >
+                            {connecting ? "Opening GitHub…" : "Connect GitHub"}
+                          </ShinyButton>
+                        )}
                       </>
                     ) : (
                       <>
@@ -758,6 +933,20 @@ export function DashboardPage() {
                         </GlassButton>
                       </div>
                     </form>
+                    <div className="mt-4 border-t border-white/[0.08] pt-4">
+                      <GlassButton
+                        variant="danger"
+                        size="sm"
+                        onClick={() => void deleteAccount()}
+                        disabled={deletingAccount}
+                      >
+                        {deletingAccount ? "Deleting account…" : "Delete account"}
+                      </GlassButton>
+                      <p className="mt-2 text-[11px] leading-relaxed text-white/50">
+                        This removes your profile, GitHub grant, AI settings, repository scans and
+                        schema scans. It cannot be undone.
+                      </p>
+                    </div>
                     <p className="mt-4 border-t border-white/[0.08] pt-4 text-xs leading-relaxed text-white/50">
                       Billing is not connected. Plan values are stored account data; no payment is
                       collected in this build.
@@ -805,39 +994,57 @@ export function DashboardPage() {
               ) : visibleFindings.length === 0 ? (
                 <p className="mt-4 text-sm text-white/50">No findings match this filter.</p>
               ) : (
-                <div className="mt-4 divide-y divide-white/[0.08] border-t border-white/[0.08]">
-                  {visibleFindings.slice(0, 100).map((finding, index) => (
-                    <article
-                      key={`${finding.rule_id}-${finding.file_path}-${finding.line}-${index}`}
-                      className="py-4"
-                    >
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span
-                          className={`rounded border px-2 py-0.5 text-[10px] uppercase tracking-wider ${severityClass(finding.severity)}`}
-                        >
-                          {finding.severity}
-                        </span>
-                        <h3 className="text-sm font-medium text-white">{finding.title}</h3>
-                        <code className="text-xs text-white/50">
-                          {finding.file_path}:{finding.line}
-                        </code>
-                      </div>
-                      <p className="mt-2 text-sm leading-relaxed text-neutral-400">
-                        {finding.message}
-                      </p>
-                      {finding.evidence && (
-                        <pre className="mt-2 overflow-x-auto rounded-lg border border-white/[0.09] bg-black/40 p-3 text-xs text-neutral-300">
-                          {finding.evidence}
-                        </pre>
-                      )}
-                      {finding.suggested_fix && (
-                        <p className="mt-2 text-xs text-white/50">
-                          Suggested fix: {finding.suggested_fix}
+                <>
+                  {visibleFindings.length > 100 && (
+                    <p className="mt-4 text-xs text-white/50">
+                      Showing the first 100 of {visibleFindings.length} findings in this filter.
+                    </p>
+                  )}
+                  <div className="mt-4 divide-y divide-white/[0.08] border-t border-white/[0.08]">
+                    {visibleFindings.slice(0, 100).map((finding, index) => (
+                      <article
+                        key={`${finding.rule_id}-${finding.file_path}-${finding.line}-${index}`}
+                        className="py-4"
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className={`rounded border px-2 py-0.5 text-[10px] uppercase tracking-wider ${severityClass(finding.severity)}`}
+                          >
+                            {finding.severity}
+                          </span>
+                          <h3 className="text-sm font-medium text-white">{finding.title}</h3>
+                          <code className="text-xs text-white/50">
+                            {finding.file_path}:{finding.line}
+                          </code>
+                          <code className="text-[11px] text-white/35">{finding.rule_id}</code>
+                        </div>
+                        <p className="mt-2 text-sm leading-relaxed text-neutral-400">
+                          {finding.message}
                         </p>
-                      )}
-                    </article>
-                  ))}
-                </div>
+                        {finding.evidence && (
+                          <pre className="mt-2 overflow-x-auto rounded-lg border border-white/[0.09] bg-black/40 p-3 text-xs text-neutral-300">
+                            {finding.evidence}
+                          </pre>
+                        )}
+                        {finding.explanation && finding.explanation !== finding.message && (
+                          <p className="mt-2 text-sm leading-relaxed text-neutral-400">
+                            {finding.explanation}
+                          </p>
+                        )}
+                        {finding.impact && (
+                          <p className="mt-2 text-xs leading-relaxed text-amber-200/80">
+                            Why it matters: {finding.impact}
+                          </p>
+                        )}
+                        {(finding.best_action || finding.suggested_fix) && (
+                          <p className="mt-2 text-xs leading-relaxed text-emerald-200/80">
+                            Fix: {finding.best_action || finding.suggested_fix}
+                          </p>
+                        )}
+                      </article>
+                    ))}
+                  </div>
+                </>
               )}
             </GlassPanel>
 

@@ -32,8 +32,9 @@ export interface AuthResponse {
     id: string;
     email: string;
     name: string;
-    picture?: string;
+    picture?: string | null;
     plan: string;
+    github_login?: string | null;
   };
 }
 

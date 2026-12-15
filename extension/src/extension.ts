@@ -1,7 +1,8 @@
 import * as vscode from "vscode";
 import { AuthManager } from "./auth";
-import { CodleApi } from "./api";
+import { CodleApi, CodleApiError, DEFAULT_BACKEND_URL } from "./api";
 import { DiagnosticsManager, severityIcon } from "./diagnostics";
+import { canApplyFix } from "./fixPolicy";
 import { safeApplyFix } from "./safeApply";
 import { registerCodeActions } from "./codeActions";
 
@@ -26,26 +27,44 @@ export function activate(context: vscode.ExtensionContext): void {
   let analyzing = 0;
   let backendWarned = false;
   let lastIssueCount = 0;
+  let accountLabel: string | null = null;
+
+  async function refreshAccount(): Promise<void> {
+    try {
+      const [token, user] = await Promise.all([auth.getToken(), auth.getUser()]);
+      if (token && user) {
+        accountLabel = `signed in as ${user.name || user.github_login || user.email || user.id}`;
+      } else if (token) {
+        accountLabel = "signed in";
+      } else {
+        accountLabel = null;
+      }
+    } catch {
+      accountLabel = null;
+    }
+    setStatusIdle(lastIssueCount);
+  }
 
   function setStatusIdle(issueCount?: number): void {
     if (issueCount !== undefined) {
       lastIssueCount = issueCount;
     }
+    const account = accountLabel ?? "not signed in — run \"Codle: Connect GitHub\"";
     if (analyzing > 0) {
       statusBar.text = "$(sync~spin) Codle analyzing…";
-      statusBar.tooltip = "Codle is analyzing your code";
+      statusBar.tooltip = `Codle is analyzing your code · ${account}`;
       statusBar.backgroundColor = undefined;
       return;
     }
     const n = lastIssueCount;
     if (n <= 0) {
       statusBar.text = "$(check) Codle: 0 issues";
-      statusBar.tooltip = "No Codle issues in this file — click to re-check";
+      statusBar.tooltip = `No Codle issues in this file — click to re-check · ${account}`;
       statusBar.backgroundColor = undefined;
       statusBar.command = "codle.analyzeFile";
     } else {
       statusBar.text = `$(warning) Codle: ${n} issue${n === 1 ? "" : "s"}`;
-      statusBar.tooltip = "Click to jump to the next Codle issue";
+      statusBar.tooltip = `Click to jump to the next Codle issue · ${account}`;
       statusBar.backgroundColor = new vscode.ThemeColor("statusBarItem.warningBackground");
       statusBar.command = "codle.nextIssue";
     }
@@ -97,6 +116,7 @@ export function activate(context: vscode.ExtensionContext): void {
       const count = await diagnostics.analyzeDocument(document, edited);
       diagnostics.clearLoading(document.uri);
       analyzing--;
+      backendWarned = false;
       setStatusIdle(count);
       return count;
     } catch (err) {
@@ -106,11 +126,29 @@ export function activate(context: vscode.ExtensionContext): void {
       setStatusIdle();
       if (!backendWarned) {
         backendWarned = true;
-        vscode.window.showErrorMessage(
-          "Codle: Can't reach the backend at " +
-            vscode.workspace.getConfiguration("codle").get("backendUrl") +
-            ". Is the server running?"
-        );
+        const backendUrl = vscode.workspace
+          .getConfiguration("codle")
+          .get<string>("backendUrl", DEFAULT_BACKEND_URL);
+        const status = err instanceof CodleApiError ? err.status : 0;
+        if (status === 401) {
+          vscode.window.showErrorMessage(
+            "Codle: sign in with \"Codle: Connect GitHub\", or check codle.backendUrl in Settings."
+          );
+        } else if (status === 429) {
+          vscode.window.showWarningMessage(
+            "Codle: request limit reached. Wait a moment and try again."
+          );
+        } else if (status >= 400) {
+          vscode.window.showErrorMessage(
+            `Codle: the backend refused the analysis (HTTP ${status}). Check codle.backendUrl in Settings.`
+          );
+        } else {
+          vscode.window.showErrorMessage(
+            "Codle: can't reach the backend at " +
+              backendUrl +
+              ". Check codle.backendUrl in Settings and your network."
+          );
+        }
       }
       return 0;
     }
@@ -192,6 +230,7 @@ export function activate(context: vscode.ExtensionContext): void {
   }
 
   refreshStatusBar();
+  void refreshAccount();
 
   // Analyze files that are already open when the extension starts
   for (const editor of vscode.window.visibleTextEditors) {
@@ -300,12 +339,14 @@ export function activate(context: vscode.ExtensionContext): void {
 
           md.appendMarkdown(`**${severityIcon(issue.severity)} ${issue.title}**\n\n`);
 
-          const hasFix = issue.fix_code !== null && issue.fix_code !== undefined;
+          const hasFix = canApplyFix(issue);
           if (hasFix) {
             const replacement = issue.fix_code!.trim()
               ? `**\`${issue.fix_code!.trim()}\`**`
               : "*(remove)*";
             md.appendMarkdown(`~~\`${issue.originalText.trim()}\`~~ → ${replacement}\n\n`);
+          } else {
+            md.appendMarkdown("*No verified automatic fix for this finding. Apply the guidance by hand.*\n\n");
           }
 
           // Technical description first, then the same thing in everyday words
@@ -318,13 +359,15 @@ export function activate(context: vscode.ExtensionContext): void {
             md.appendMarkdown(`$(compass) Best move: ${issue.best_action}\n\n`);
           }
           md.appendMarkdown(`---\n\n`);
-          // Always show Accept — if no fix_code came from the backend, applyFix
-          // synthesizes a safe full-line fallback so the button never vanishes.
-          md.appendMarkdown(
-            `[$(check) Accept](command:codle.applyFix?${args} "Apply this fix") &nbsp;&nbsp; ` +
-              `[$(close) Decline](command:codle.dismiss?${args} "Decline this issue") &nbsp;&nbsp; ` +
-              `[$(book) Explain](command:codle.showIssue?${args} "Show more detail")`
-          );
+          // Accept appears only when a real, applicable fix exists. A comment
+          // marker is never offered as a repair.
+          const actions: string[] = [];
+          if (hasFix) {
+            actions.push(`[$(check) Accept](command:codle.applyFix?${args} "Apply this fix")`);
+          }
+          actions.push(`[$(close) Decline](command:codle.dismiss?${args} "Decline this issue")`);
+          actions.push(`[$(book) Explain](command:codle.showIssue?${args} "Show more detail")`);
+          md.appendMarkdown(actions.join(" &nbsp;&nbsp; "));
 
           return new vscode.Hover(md, diagnostics.getRange(issue.id));
         },
@@ -332,12 +375,55 @@ export function activate(context: vscode.ExtensionContext): void {
     ),
 
     vscode.commands.registerCommand("codle.login", async () => {
-      await auth.login();
-      refreshStatusBar();
+      const backendUrl = vscode.workspace
+        .getConfiguration("codle")
+        .get<string>("backendUrl", DEFAULT_BACKEND_URL);
+      const controller = new AbortController();
+      try {
+        const user = await vscode.window.withProgress(
+          {
+            location: vscode.ProgressLocation.Notification,
+            title: "Codle: signing in with GitHub",
+            cancellable: true,
+          },
+          async (progress, token) => {
+            token.onCancellationRequested(() => controller.abort());
+            return auth.login(
+              backendUrl,
+              async (info) => {
+                progress.report({ message: `Enter code ${info.userCode}` });
+                const uri = /^https?:\/\//i.test(info.verificationUri)
+                  ? info.verificationUri
+                  : `https://${info.verificationUri}`;
+                await vscode.env.openExternal(vscode.Uri.parse(uri));
+                void vscode.window.showInformationMessage(
+                  `Codle: enter code ${info.userCode} at ${uri} to finish signing in.`
+                );
+              },
+              controller.signal
+            );
+          }
+        );
+        await refreshAccount();
+        refreshStatusBar();
+        vscode.window.showInformationMessage(
+          `Codle: signed in as ${user.name || user.github_login || user.email || user.id}.`
+        );
+      } catch (err) {
+        await refreshAccount();
+        refreshStatusBar();
+        const message = err instanceof Error ? err.message : "GitHub sign-in failed.";
+        if (/cancelled/i.test(message)) {
+          vscode.window.showInformationMessage("Codle: sign-in cancelled.");
+        } else {
+          vscode.window.showErrorMessage(`Codle: ${message}`);
+        }
+      }
     }),
 
     vscode.commands.registerCommand("codle.logout", async () => {
       await auth.clearSession();
+      await refreshAccount();
       refreshStatusBar();
       vscode.window.showInformationMessage("Codle: Signed out.");
     }),
@@ -394,22 +480,19 @@ export function activate(context: vscode.ExtensionContext): void {
         return;
       }
 
+      if (!canApplyFix(issue)) {
+        vscode.window.showWarningMessage(
+          "Codle: this finding has no verified automatic fix. Apply the guidance by hand."
+        );
+        return;
+      }
+
       const uri = vscode.Uri.parse(issue.documentUri);
       const document = await vscode.workspace.openTextDocument(uri);
       await vscode.window.showTextDocument(document, { preserveFocus: false });
       const acceptedLine = range.start.line;
 
-      // If the backend omitted fix_code, still Accept with a safe full-line note.
-      if (issue.fix_code === null || issue.fix_code === undefined) {
-        const lineText = document.lineAt(acceptedLine).text;
-        const advice = issue.suggested_fix || issue.message || "review this line";
-        const isPy = document.languageId === "python";
-        issue.fix_code = isPy
-          ? `${lineText.replace(/\s+$/, "")}  # FIXME(codle): ${advice}`
-          : `${lineText.replace(/\s+$/, "")} /* FIXME(codle): ${advice} */`;
-      }
-
-      // Snapshot → apply → verify → auto-repair if needed → never leave new errors.
+      // Snapshot → apply → verify → verified repair only when needed.
       const outcome = await safeApplyFix(api, document, issue, range);
 
       switch (outcome.status) {
@@ -426,9 +509,12 @@ export function activate(context: vscode.ExtensionContext): void {
           // Automatically open the next issue popup — no extra click.
           await advanceToNextIssue(document, acceptedLine);
           break;
+        case "refused":
+          vscode.window.showWarningMessage(`Codle: ${outcome.reason}`);
+          break;
         case "rolled-back":
           vscode.window.showWarningMessage(
-            `Codle: that fix would have broken the file (${outcome.reason}). ` +
+            `Codle: the automatic fix was not safe (${outcome.reason}). ` +
               `Your code was restored — nothing changed.`
           );
           break;

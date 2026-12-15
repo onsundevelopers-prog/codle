@@ -1,5 +1,8 @@
 # Codle Current State Audit
 
+> Historical audit from 2026-12-09. For the current state, see
+> [Project status, 2026-12-15](PROJECT_STATUS_2026-12-15.md).
+
 **Date:** 2026-12-09
 **Branch:** `freebuff/ed99a32e6ee58306d8129f1b`
 **Method:** repository inspection and executable checks. This is not a claim that every screen was tested.

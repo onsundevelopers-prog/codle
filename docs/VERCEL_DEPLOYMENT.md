@@ -4,8 +4,9 @@ This guide takes the repository from a local checkout to a hosted Codle on
 Vercel with a managed PostgreSQL database. It assumes you did not write the
 code. Follow the steps in order.
 
-Status of this guide: it describes the configuration in the repository. No
-hosted deployment was verified when it was written. See
+Status of this guide: it describes the configuration in the repository. A
+hosted deployment is live at `https://codle-snowy.vercel.app`. The examples
+below use `codle.vercel.app`; substitute your own domain. See
 [Verified and not verified](#verified-and-not-verified) at the end.
 
 ---
@@ -384,27 +385,52 @@ Known trade-offs:
 
 ## Verified and not verified
 
-Verified in this repository (local checks, not a hosted deployment):
+Verified against the production deployment at `https://codle-snowy.vercel.app`
+on 2026-12-15 (read-only checks):
+
+- `GET /health` answers 200 `{"status":"ok","service":"codle","database":"ok"}`.
+- `GET /api/v1/status` answers 200 with `database.configured=true`,
+  `database.reachable=true`, `kind="postgresql"`, `session.secret_key_ok=true`,
+  `github.configured=true`, `sign_in_ready=true` and `issues=[]`.
+- `GET /api/v1/auth/me` answers 401 without a session; `GET /dashboard` answers
+  200 HTML.
+- `GET /api/v1/github/device/start` returns a real GitHub device code.
+  `GET /api/v1/github/start` returns an authorize URL whose callback is
+  `https://codle-snowy.vercel.app/api/v1/github/callback`, and the state is
+  stored in the database.
+- The production web bundle calls the API at same-origin `/api/v1`.
+- The login page in a browser showed a device code and polled the device
+  endpoints with 200 responses.
+
+Verified in this repository (local checks):
 
 - The production build, type check and lint of `web/` pass.
 - The production-mode backend boots on PostgreSQL, refuses to boot without a
   database URL, rejects anonymous requests, and answers CORS only for the
   configured origin (`backend/test_production_boot.py`).
-- The database layer, owner isolation and RLS deny-all pass on local PostgreSQL
-  and on SQLite for development (`backend/test_postgres_backend.py`).
-- The device sign-in flow returns a code and polls GitHub.
-- A signed-in dashboard works in the browser with a server-minted session
-  (reload keeps the session, sign-out clears it, `/dashboard` redirects to
-  `/login`). This was a test session, not a GitHub approval.
-- The Vercel configuration parses and declares the two services and the
-  rewrites.
+- The database layer, owner isolation, in-place schema upgrade from version 1 to
+  version 2 and RLS deny-all pass on local PostgreSQL and on SQLite for
+  development (`backend/test_postgres_backend.py`, `backend/test_findings_detail.py`).
+- The device sign-in flow returns a code, polls GitHub and issues a session
+  (`backend/test_github_backend.py`, `extension/test/deviceFlow.test.js`).
+- Repository scans store evidence, explanation, impact and fix advice per
+  finding. A real scan of `OWASP/NodeGoat` read 76 files and stored 115
+  findings.
+- Desktop tests, typecheck and bundle build pass. Extension compile and 10
+  Node tests pass.
 
 Not verified:
 
-- An actual Vercel deployment. No deployment was made from this workspace.
-- A Supabase project with the Codle migrations applied. The workspace had no
-  Codle Supabase project.
-- A full GitHub approval by a real user, ending on the dashboard.
+- **The current working tree is not deployed.** Finding detail storage (schema
+  version 2), the device-flow GitHub reconnect in the dashboard, the extension
+  sign-in and the web UI edits were made after the live deployment. Deploy
+  before relying on them at `codle-snowy.vercel.app`.
+- A repository scan started from the hosted signed-in dashboard was not
+  completed inside the signed-in browser. The account owner approved a sign-in
+  code in their own browser; the agent's browser had no session. The same
+  authenticated API is covered by local tests.
+- A private-repository scan with a real GitHub token.
 - A paid AI provider call.
-- Services support on your Vercel account. Services is in Beta; if the import
+- A VS Code extension-host run.
+- Services support on another Vercel account. Services is in Beta; if the import
   rejects it, use two projects.

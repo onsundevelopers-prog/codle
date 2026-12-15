@@ -1,12 +1,12 @@
 # Codle
 
-> Codle is a rule-backed code review tool for VS Code. Each finding names the rule, the file and the line. A fix is written only after a syntax check, and the file is restored if the check fails. The rules work without AI.
+> Codle is a rule-backed code review tool for VS Code, the desktop and the web. Each finding names the rule, the file and the line. A fix is written only after a syntax check, and the file is restored if the check fails. The rules work without AI.
 
 ## What it is
 
-Codle is a development build of a code review tool for developers. It runs as a VS Code extension, a CLI and a desktop app. A web dashboard scans authorized GitHub repositories and parses SQL migrations.
+Codle is a development build of a code review tool for developers. It has a VS Code extension, a standalone Electron desktop app and a hosted web dashboard at https://codle-snowy.vercel.app with GitHub sign-in, authorized repository scans and SQL migration parsing.
 
-The product is local-first. The extension sends the open file to the Codle API that the user runs. The current build does not send code to a hosted Codle service.
+The desktop app is local-first: it scans project folders on the computer and starts its own local core. The VS Code extension and web dashboard send requests to the Codle backend the user configures (hosted by default, or a local API).
 
 ## What works today
 
@@ -14,23 +14,21 @@ The product is local-first. The extension sends the open file to the Codle API t
 - Findings in the VS Code Problems panel, hover text and a status-bar count.
 - A fix preview with a line-level diff.
 - A fix is written only after a backup and a syntax check. A failed check restores the file.
-- Unsafe fragment, missing-import and note-only patches are refused.
+- Comment-only markers are never offered or applied as a repair.
 - Workspace scan with a file limit.
-- CLI commands for scan, findings, repair, explain, extensions, status and config.
-- Electron desktop build with onboarding, findings, repair preview and settings.
-- GitHub repository scans for authorized public repositories.
-- SQL migration parsing for tables, columns, keys, indexes and relationships, plus table search.
-- Optional AI explanations through the user's own key, a server key or a local model. Rules and repairs still work with no AI provider.
+- Real GitHub device sign-in in VS Code and on the web dashboard.
+- Standalone desktop app with folder picker, file watchers, diagnostics, diff review, apply, backup and rollback, plus a verified AI assistant.
+- Hosted dashboard with repository scans, findings with evidence, explanation, impact and fix advice, SQL migration parsing and table search.
+- Encrypted per-user AI keys or a local OpenAI-compatible model. Rules and repairs still work with no AI provider.
 
-## What is not built
+## What is not built or not verified
 
-- No hosted account service. The web dashboard needs a running backend.
+- No billing, checkout or paid entitlement. Pro and Team are planned and not for sale.
 - No team rules, team dashboards or shared review history.
-- No call graph and no test coverage view.
-- No billing, checkout or paid entitlement.
-- No signed desktop installer and no npm publication of the CLI.
-- No completed public GitHub consent flow in this build.
-- No customer logos or testimonials. There are no customers yet.
+- No call graph, test coverage view or live database catalog inspection.
+- No signed desktop installer verified in this workspace, and no published VS Code Marketplace package.
+- Hosted scans read at most 300 files, 12 MB of source and stop after 240 seconds.
+- No customer logos or testimonials.
 
 ## Plans
 
@@ -43,7 +41,7 @@ The product is local-first. The extension sends the open file to the Codle API t
 - [Landing page](/)
 - [Pricing for AI agents](/pricing.md)
 - [Source code and documentation](https://github.com/onsundevelopers-prog/codle)
-- [Current state audit](https://github.com/onsundevelopers-prog/codle/blob/main/docs/CODLE_CURRENT_STATE_AUDIT.md)
+- [Project status](https://github.com/onsundevelopers-prog/codle/blob/main/docs/PROJECT_STATUS_2026-12-15.md)
 - [Security model](https://github.com/onsundevelopers-prog/codle/blob/main/docs/CODLE_SECURITY_MODEL.md)
 - [Contact](mailto:onsundevelopers@gmail.com)
 

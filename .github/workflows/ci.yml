@@ -33,6 +33,12 @@ jobs:
           CODLE_SECRET_KEY: ci-secret-not-production-for-tests
           CODLE_DB_PATH: ${{ runner.temp }}/codle-ai.db
         run: python test_ai_backend.py
+      - name: Findings detail and migration tests
+        working-directory: backend
+        env:
+          CODLE_ENV: development
+          CODLE_SECRET_KEY: ci-secret-not-production-for-tests
+        run: python test_findings_detail.py
       - name: GitHub OAuth and real scan tests
         working-directory: backend
         env:
@@ -47,6 +53,20 @@ jobs:
           CODLE_SECRET_KEY: ci-secret-not-production-for-tests
           CODLE_DB_PATH: ${{ runner.temp }}/codle-status.db
         run: python test_status_backend.py
+      - name: Assistant, local mode and rule logic tests
+        working-directory: backend
+        env:
+          CODLE_ENV: development
+          CODLE_SECRET_KEY: ci-secret-not-production-for-tests
+          CODLE_DB_PATH: ${{ runner.temp }}/codle-rules.db
+          CODLE_LOCAL_AI_ENABLED: "false"
+        run: |
+          python test_assistant.py
+          python test_local_mode.py
+          python test_core_entry.py
+          python test_vibe_rules.py
+          python test_fix_verify.py
+          python test_css_fixes.py
 
   postgres:
     runs-on: ubuntu-latest
@@ -59,7 +79,7 @@ jobs:
           cache-dependency-path: backend/requirements.txt
       - run: python -m pip install --upgrade pip
       - run: python -m pip install -r backend/requirements.txt pgserver
-      - name: PostgreSQL store, ownership and RLS
+      - name: PostgreSQL store, ownership, migration and RLS
         working-directory: backend
         env:
           CODLE_ENV: development
@@ -72,19 +92,51 @@ jobs:
           CODLE_SECRET_KEY: ci-secret-not-production-for-postgres-tests
         run: python test_production_boot.py
 
+  desktop:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install local core dependencies
+        run: python -m pip install -r backend/requirements.txt
+      - run: npm ci
+        working-directory: desktop
+      - name: Desktop core and change-engine tests
+        working-directory: desktop
+        env:
+          CODLE_PYTHON: python3
+          CODLE_LOCAL_AI_ENABLED: "false"
+        run: npm test
+      - name: Typecheck desktop
+        working-directory: desktop
+        run: npm run typecheck
+      - name: Build desktop bundles
+        working-directory: desktop
+        run: npm run build
+
   extension:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: "20"
           cache: npm
           cache-dependency-path: extension/package-lock.json
       - run: npm ci
         working-directory: extension
-      - run: npm run compile
+      - name: Compile and test the extension logic
         working-directory: extension
+        run: npm test
 
   web:
     runs-on: ubuntu-latest

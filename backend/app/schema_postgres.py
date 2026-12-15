@@ -19,7 +19,7 @@ from __future__ import annotations
 
 # Bump this when a statement below changes, so an existing database applies the
 # new schema on the next cold start instead of skipping the whole list.
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 TABLES: tuple[str, ...] = (
     "schema_migrations",
@@ -99,6 +99,11 @@ STATEMENTS: tuple[str, ...] = (
         column_number INTEGER NOT NULL DEFAULT 0,
         end_line INTEGER,
         end_column INTEGER,
+        evidence TEXT NOT NULL DEFAULT '',
+        explanation TEXT NOT NULL DEFAULT '',
+        impact TEXT NOT NULL DEFAULT '',
+        suggested_fix TEXT NOT NULL DEFAULT '',
+        best_action TEXT NOT NULL DEFAULT '',
         fingerprint TEXT NOT NULL,
         created_at TEXT NOT NULL
     )
@@ -158,6 +163,13 @@ STATEMENTS: tuple[str, ...] = (
     """,
     # Databases created before the browser-origin column existed.
     "ALTER TABLE oauth_states ADD COLUMN IF NOT EXISTS origin TEXT",
+    # Version 2: findings keep the evidence line and the plain-English detail
+    # so a saved scan shows the same context as the live analysis.
+    "ALTER TABLE findings ADD COLUMN IF NOT EXISTS evidence TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE findings ADD COLUMN IF NOT EXISTS explanation TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE findings ADD COLUMN IF NOT EXISTS impact TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE findings ADD COLUMN IF NOT EXISTS suggested_fix TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE findings ADD COLUMN IF NOT EXISTS best_action TEXT NOT NULL DEFAULT ''",
     "CREATE INDEX IF NOT EXISTS idx_scans_user_started ON scans(user_id, started_at DESC)",
     "CREATE INDEX IF NOT EXISTS idx_findings_scan ON findings(scan_id, severity, line)",
     "CREATE INDEX IF NOT EXISTS idx_schema_scans_user ON schema_scans(user_id, started_at DESC)",

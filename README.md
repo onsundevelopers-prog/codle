@@ -1,56 +1,48 @@
 # Codle
 
-Local-first code review and safe repair, in development.
+Local-first code review and safe repair, with a hosted dashboard and VS Code extension.
 
-Codle scans a project folder you choose, shows rule-backed findings and prepares precise patches for your review. The deterministic analysis works without AI. AI explanations are optional and use the user's own Gemini or OpenAI key, a server key, or a local model.
+Codle scans a project folder you choose or a GitHub repository you authorize, shows rule-backed findings with the exact evidence line, and prepares precise patches for your review. The deterministic analysis works without AI. AI explanations are optional and use the user's own Gemini or OpenAI key, a server key, or a local model.
 
-**Hosted status: not deployed.** The API, the web app, GitHub sign-in, a PostgreSQL schema and a Vercel configuration exist and pass local checks. No Vercel deployment has been verified, and the schema has not been applied to a real Supabase project. See [Vercel deployment](docs/VERCEL_DEPLOYMENT.md) for the exact steps and the list of unverified items.
+**Hosted status: live at [codle-snowy.vercel.app](https://codle-snowy.vercel.app).** The web app and FastAPI backend run on Vercel. The API uses a hosted PostgreSQL database. See [project status](docs/PROJECT_STATUS_2026-12-15.md) for the exact checks and the limits.
 
 ## Structure
 
 ```
 codle/
-├── backend/                  FastAPI analysis API and PostgreSQL schema
-├── desktop/                  Electron desktop app and local core supervisor
-├── web/                      Honest development-status website
-├── extension/                Existing VS Code extension prototype
-└── docs/                     Architecture, audit and build status
+├── backend/                  FastAPI analysis API and PostgreSQL/SQLite store
+├── desktop/                  Standalone Electron desktop app with a local core
+├── web/                      Website, GitHub sign-in and hosted dashboard
+├── extension/                VS Code extension: diagnostics, fixes and GitHub sign-in
+└── docs/                     Architecture, audit, deployment and status docs
 ```
 
 The `packages/codle-core/` and `cli/` paths named in older documents are not present in this branch. The desktop app has its own core modules under `desktop/electron/core/`.
 
 ## What works
 
-- Local project scanning through the backend.
-- Findings with file, line, severity and rule reference.
-- PostgreSQL persistence for users, scans, findings and SQL schemas, with owner isolation and RLS turned on. SQLite stays available for local development.
-- GitHub OAuth start/callback, encrypted connection storage, disconnect, authorized repository listing and real public-repository scans through the GitHub API or source archive.
-- SQL migration scanning for tables, columns, primary keys, foreign keys, indexes and relationships, plus table search.
-- Web `/login`, `/auth/callback` and `/dashboard` routes for GitHub sign-in, repository scanning, findings and schema search.
-- Profile update and account deletion through the authenticated API.
-- VS Code diagnostics in the Problems panel, code actions, hover repair previews and a compiled workspace scan command (extension path).
-- Repair previews with a line-level diff.
-- Refusal of unsafe fragment, missing-import and note-only patches.
-- Backup, atomic write, syntax verification and restore on failure.
-- VS Code-compatible extension manifest discovery.
-- Local AI through an OpenAI-compatible loopback server (Ollama), plus per-user
-  API keys. Rules and repairs still work with no AI provider.
-- PostgreSQL schema with RLS and indexes in `backend/app/schema_postgres.py`,
-  applied by the API on first use.
-- **Desktop, without a VS Code extension:** VS Code detection, open-workspace discovery, project scanning, TypeScript/Python/HTML/CSS/JSON diagnostics, click-to-open at a line, diff/approval/backup/rollback, AI assistant, tray/background monitoring, startup toggle and NSIS installer configuration. See [desktop/README.md](desktop/README.md).
+- **Hosted web app** at `https://codle-snowy.vercel.app`: `/`, `/scan`, `/login`, `/auth/callback` and `/dashboard`.
+- **GitHub sign-in** through the device flow. The browser shows a code, GitHub approves it, and the backend issues a Codle session. The GitHub token stays encrypted on the backend.
+- **Hosted dashboard** with live profile, GitHub status, repository list, repository scans, scan history, finding detail, SQL schema scans, table search, AI provider settings and profile update. No sample data.
+- **Repository scans** with rule-backed findings stored with evidence line, explanation, impact and fix advice. Each scan is limited to 300 files, 12 MB of source and 240 seconds, and says when it is partial.
+- **Local project scanning** through the desktop app and the backend `/analyze` API.
+- **PostgreSQL persistence** for users, scans, findings, SQL schemas and AI settings, with owner isolation and RLS turned on. SQLite stays available for local development.
+- **Desktop app, without a VS Code extension:** folder picker, file watchers, language and framework detection, TypeScript/Python/HTML/CSS/JSON diagnostics, click-to-open at a line in VS Code, diff/approval/backup/rollback, verified AI repair proposals, tray, startup item and NSIS installer configuration. See [desktop/README.md](desktop/README.md).
+- **VS Code extension:** Problems-panel diagnostics, Quick Fix actions only for real fixes (never a comment marker), hover repair previews, safe apply with snapshot/verify/rollback, workspace scan, and real GitHub device sign-in stored in VS Code SecretStorage.
+- **Repair safety:** backup, atomic write, syntax verification, automatic restore on failure, and rollback of applied changes.
+- **AI providers:** local OpenAI-compatible server (Ollama) and encrypted per-user API keys, plus optional server keys. Rule analysis and repairs still work with no AI provider.
+- **Automated checks:** backend unit and integration scripts, PostgreSQL/RLS tests, desktop and extension tests, web lint and build, and CI jobs for each area.
 
-## What is blocked
+## What is not verified or not built
 
-- Hosted database: the PostgreSQL path and RLS were tested on a local PostgreSQL server (`backend/test_postgres_backend.py`). No real Codle Supabase project exists in this workspace, so no hosted database is connected.
-- Vercel deployment: `vercel.json` is written but no deployment was made and verified from this workspace.
-- Full GitHub approval by a real user: the device and redirect flows exist and were tested up to the approval step, but no approval was completed in this workspace.
-- Live PostgreSQL schema inspection of a user database: SQL migration parsing exists; no user database connection was tested.
-- VS Code extension runtime test: no VS Code extension host is installed; only TypeScript compilation was run.
-- Live paid AI request: no Gemini, OpenAI or xAI key. A local model works without a key; a stub-server test proves the code path.
-- Signed Windows installer, macOS package and auto-update.
-- Clean-Windows acceptance run: no Windows host, VS Code, Wine or NSIS in this workspace. The installer configuration and CI workflow exist, but no installer was built or installed here.
-- Electron window runtime in this workspace: the Linux VM has no GTK/NSS/X11 libraries. The renderer and main process build, and the core logic is tested, but the window was not launched.
-- Hosted sign-up, payments and multi-user Supabase isolation.
+- **Signed installers and auto-update:** the Windows NSIS installer and smoke test exist in `.github/workflows/desktop-windows.yml`, but no signed installer, macOS package or update feed has been verified here. An unsigned Linux AppImage builds with `npm run dist:linux`; it was built but not launched in this workspace.
+- **VS Code extension host:** the extension compiles and its sign-in and fix-policy logic pass Node tests, but it has not been run inside a real VS Code window or published to the Marketplace.
+- **Real AI provider request:** no paid Gemini/OpenAI key is configured in this workspace. The local AI path is tested with a local OpenAI-compatible stub server.
+- **Live PostgreSQL schema inspection:** SQL migration parsing exists; Codle does not connect to a user's database to read a live catalog.
+- **Private repository scan:** the code path exists, but the hosted test used a public repository.
+- **Billing, teams and audit events:** not built. Pro is not for sale.
+- **Hosted dashboard scan in a signed-in browser:** the account owner approved GitHub sign-in, but the signed-in dashboard and a hosted scan were not re-checked inside that browser by the agent. The same endpoints are covered by local API tests and production status checks.
+- **Current local changes:** finding detail storage, schema version 2, device reconnect in the dashboard and extension sign-in are in this working tree and are not deployed to production yet.
 
 ## Quick start
 
@@ -63,12 +55,11 @@ python -m venv .venv
 .venv/bin/uvicorn app.main:app --port 8000
 ```
 
-The backend uses SQLite at `data/codle.db` when `CODLE_DATABASE_URL` is empty.
-Set `CODLE_DATABASE_URL` to use PostgreSQL. Production requires it.
+The backend uses SQLite at `data/codle.db` when `CODLE_DATABASE_URL` is empty. Set `CODLE_DATABASE_URL` to use PostgreSQL. Production requires it.
 
 On Windows, use `.venv\Scripts\activate` and the matching Python command.
 
-### Web status site
+### Web app
 
 ```bash
 cd web
@@ -91,12 +82,13 @@ npm run build
 npm run dev
 ```
 
-The desktop starts the Python core on a random loopback port with a per-run token. On Windows, use `.venv\Scripts\python.exe` and set `CODLE_PYTHON` if the interpreter is not on PATH. The Electron window needs a display and the GTK/NSS libraries; the Windows installer is built with `npm run dist:win` on Windows. See [desktop/README.md](desktop/README.md) and the [acceptance report](docs/DESKTOP-ACCEPTANCE.md).
+The desktop starts the Python core on a random loopback port with a per-run token. On Windows, use `.venv\Scripts\python.exe` and set `CODLE_PYTHON` if the interpreter is not on PATH. The Electron window needs a display and the GTK/NSS libraries; the Windows installer is built with `npm run dist:win` on Windows. See [desktop/README.md](desktop/README.md), the [desktop acceptance report](docs/DESKTOP-ACCEPTANCE.md) and [build status](docs/BUILD-STATUS.md).
 
 ## Documentation
 
+- [Project status, 2026-12-15](docs/PROJECT_STATUS_2026-12-15.md)
 - [Vercel deployment](docs/VERCEL_DEPLOYMENT.md)
-- [Current state audit](docs/CODLE_CURRENT_STATE_AUDIT.md)
+- [Current state audit (2026-12-09, historical)](docs/CODLE_CURRENT_STATE_AUDIT.md)
 - [Product architecture](docs/CODLE_PRODUCT_ARCHITECTURE.md)
 - [Security model](docs/CODLE_SECURITY_MODEL.md)
 - [API documentation](docs/CODLE_API_DOCUMENTATION.md)
@@ -107,7 +99,7 @@ The desktop starts the Python core on a random loopback port with a per-run toke
 - [Deployment guide](docs/CODLE_DEPLOYMENT_GUIDE.md)
 - [Commercial strategy](docs/CODLE_COMMERCIAL_STRATEGY.md)
 - [Credentials required](docs/CODLE_CREDENTIALS_REQUIRED.md)
-- [Final readiness report](docs/CODLE_FINAL_READINESS_REPORT.md)
+- [Final readiness report (2026-12-09, historical)](docs/CODLE_FINAL_READINESS_REPORT.md)
 - [Build status](docs/BUILD-STATUS.md)
 - [BYOK architecture](docs/BYOK-ARCHITECTURE.md)
 - [Desktop implementation plan](docs/CODLE_DESKTOP_IMPLEMENTATION_PLAN.md)

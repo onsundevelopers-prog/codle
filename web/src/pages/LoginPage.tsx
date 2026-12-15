@@ -216,12 +216,9 @@ export function LoginPage() {
           toolbar={<span className="mac-toolbar-chip is-optional">GitHub sign-in</span>}
         >
           <div className="p-7 sm:p-9">
-            <div className="flex items-center justify-between gap-3">
-              <Link to="/" className="inline-flex" aria-label="Codle home">
-                <BrandMark size={24} />
-              </Link>
-              <span className="mac-toolbar-chip">Development build</span>
-            </div>
+            <Link to="/" className="inline-flex" aria-label="Codle home">
+              <BrandMark size={24} />
+            </Link>
 
             <h1 className="mt-7 text-[26px] font-medium tracking-tight text-white">
               Sign in to Codle

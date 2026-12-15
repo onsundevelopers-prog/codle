@@ -58,12 +58,21 @@ async def verify(
 @router.post("/repair", response_model=RepairResponse)
 async def repair(
     request: RepairRequest,
+    http_request: Request,
     authorization: str = Header(default=""),
 ):
     """When Accept breaks the file, generate a verified working repair
     (may add imports / define missing vars / fix DB config) — no user click."""
     user = _resolve_user(authorization)
     ai = await resolve_ai(None if user.id == "dev" else user.id)
+    # Repair can call a paid provider. It shares the analyze budget, and a free
+    # hosted user without their own key gets the deterministic repair path only.
+    plan_allows_ai = user.plan in ("pro", "team") or settings.env == "development"
+    want_ai = plan_allows_ai or (ai is not None and ai.source == "user")
+    if not check_analyze_limits(http_request, user.id, want_ai=want_ai):
+        ai = None
+    elif not want_ai:
+        ai = None
     result = await repair_broken_fix(
         content=request.content,
         language=request.language,

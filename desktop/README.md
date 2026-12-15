@@ -17,14 +17,16 @@ Codle Desktop is a Windows-first Electron application that scans a project folde
 
 ## What is not verified here
 
-This workspace is Linux with no display server, GTK/NSS libraries, VS Code, Wine, NSIS, or Windows host. The following are implemented but **not run**:
+The following are implemented but **not run** in this workspace:
 
-- The Electron window (the binary cannot load `libglib-2.0`, `libgtk-3`, `libnss3` or X11 here).
-- The Windows installer and uninstaller.
-- Real VS Code detection, `--status` output, and `--goto` navigation.
+- The Electron window with normal OS libraries. A real Electron 33.4.11 run was completed on 2026-12-09 under a private Xvfb display with `--no-sandbox`; see [build status](../docs/BUILD-STATUS.md). A normal desktop launch was not tested here.
+- The Windows installer and uninstaller. The GitHub Actions workflow builds and smoke-tests them on Windows; no result from that workflow is recorded here.
+- Real VS Code detection, `--status` output, and `--goto` navigation. Detection is tested with a fake executable and the parser with sample output.
 - A real Gemini/OpenAI request or a real local model. The assistant is tested with a local OpenAI-compatible stub.
-- Windows secure storage (`safeStorage`) for API keys.
+- Windows secure storage (`safeStorage`) for API keys on a real OS keychain.
 - Tray, autostart, and auto-update behavior.
+- Launching the Linux AppImage. The AppImage and unpacked directory built on 2026-12-15 (`npm run dist:linux`), but there is no X display here to start the window.
+- macOS DMG builds.
 
 See [the acceptance report](../docs/DESKTOP-ACCEPTANCE.md) for the exact test status.
 

@@ -659,7 +659,13 @@ export class AppController {
     if (!project) throw new Error("Project not found.");
     const intelligence = this.intelligence.get(project.id);
     if (!intelligence) throw new Error("Scan the project before asking the assistant.");
-    return this.assistant.ask(project, intelligence, request);
+    const result = await this.assistant.ask(project, intelligence, request);
+    if (result.answer.change && result.drafts) {
+      // Keep the proposed contents only in memory, so Apply can use them after
+      // the user reviews the diff. Nothing is written before approval.
+      this.drafts.set(result.answer.change.id, result.drafts);
+    }
+    return result.answer;
   }
 
   async saveSettings(patch: SettingsPatch): Promise<PublicSettings> {

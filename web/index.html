@@ -11,7 +11,7 @@
     />
     <meta
       name="description"
-      content="Codle is a rule-backed code review extension for VS Code. Each finding names a rule, a file and a line. A fix is written only after a syntax check."
+      content="Codle is a rule-backed code review tool for VS Code, the desktop and the web dashboard. Each finding names a rule, a file and a line. A fix is written only after a syntax check."
     />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Codle" />
@@ -55,7 +55,7 @@
             "name": "Codle",
             "applicationCategory": "DeveloperApplication",
             "operatingSystem": "Windows, macOS, Linux, Web",
-            "description": "Codle is a rule-backed code review extension for VS Code. Each finding names the rule, the file and the line. A fix is written only after a syntax check, and the file is restored if the check fails. The rules work without AI.",
+            "description": "Codle is a rule-backed code review tool for VS Code, the desktop and the web dashboard. Each finding names the rule, the file and the line. A fix is written only after a syntax check, and the file is restored if the check fails. The rules work without AI.",
             "isAccessibleForFree": true,
             "featureList": [
               "Rule-backed findings with a rule id, file and line",
@@ -63,8 +63,8 @@
               "Fixes with a diff, backup, syntax check and rollback",
               "Refusal of unsafe patches",
               "Workspace scan",
-              "CLI and desktop build",
-              "GitHub repository scans",
+              "Desktop app for local project scans",
+              "GitHub sign-in and repository scans in the web dashboard",
               "SQL migration parsing and table search"
             ],
             "screenshot": "/editor.png",
@@ -85,11 +85,12 @@
       <div
         style="max-width: 760px; margin: 48px auto; padding: 0 24px; font-family: system-ui, -apple-system, Segoe UI, sans-serif; line-height: 1.6; color: #111;"
       >
-        <p><strong>Codle — rule-backed code review in VS Code</strong></p>
+        <p><strong>Codle — rule-backed code review in VS Code, desktop and web</strong></p>
         <p>
-          Codle is a code review tool for VS Code. It checks the open file against explicit
-          rules. Each finding names the rule, the file and the line. A fix is written only
-          after a syntax check, and the file is restored if the check fails.
+          Codle is a code review tool for VS Code, the desktop app and the web dashboard. It
+          checks code against explicit rules. Each finding names the rule, the file and the
+          line. A fix is written only after a syntax check, and the file is restored if the
+          check fails.
         </p>
         <p>
           The rules work without AI. AI explanations are optional and use the user's own key,
@@ -101,15 +102,15 @@
           <li>A fix preview with a diff, backup, syntax check and rollback.</li>
           <li>Unsafe patches are refused.</li>
           <li>
-            Workspace scan, CLI, desktop build, GitHub repository scans and SQL migration
-            parsing.
+            Workspace scan, desktop app, GitHub sign-in, repository scans in the web
+            dashboard and SQL migration parsing.
           </li>
         </ul>
         <p><strong>What is not built</strong></p>
         <ul>
-          <li>No hosted account service, team rules or team dashboards.</li>
-          <li>No call graph or test coverage view.</li>
-          <li>No billing. Pro and Team are planned and not for sale.</li>
+          <li>No billing or paid plan. Pro and Team are planned and not for sale.</li>
+          <li>No team rules, team dashboards or shared review history.</li>
+          <li>No call graph, test coverage view or live database catalog inspection.</li>
         </ul>
         <p><strong>Plans</strong></p>
         <p>

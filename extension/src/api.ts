@@ -1,13 +1,31 @@
 import * as vscode from "vscode";
 import { AnalyzeResponse } from "./types";
 
+export class CodleApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number
+  ) {
+    super(message);
+    this.name = "CodleApiError";
+  }
+}
+
+export const DEFAULT_BACKEND_URL = "https://codle-snowy.vercel.app";
+
 export class CodleApi {
   constructor(
     private readonly getToken: () => Promise<string | undefined>
   ) {}
 
   private get backendUrl(): string {
-    return vscode.workspace.getConfiguration("codle").get<string>("backendUrl", "http://127.0.0.1:8000");
+    return (
+      vscode.workspace
+        .getConfiguration("codle")
+        .get<string>("backendUrl", DEFAULT_BACKEND_URL)
+        .trim()
+        .replace(/\/+$/, "") || DEFAULT_BACKEND_URL
+    );
   }
 
   async analyze(
@@ -39,7 +57,17 @@ export class CodleApi {
     });
 
     if (!resp.ok) {
-      throw new Error(`Codle API error: ${resp.status} ${await resp.text()}`);
+      let detail = "";
+      try {
+        const body = (await resp.json()) as { detail?: string };
+        detail = body.detail || "";
+      } catch {
+        // Keep the status text when the body is not JSON.
+      }
+      throw new CodleApiError(
+        detail || `Codle API error: ${resp.status}`,
+        resp.status
+      );
     }
 
     return (await resp.json()) as AnalyzeResponse;

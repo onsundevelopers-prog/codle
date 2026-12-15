@@ -143,6 +143,32 @@ assert store.latest_schema_scan_id(user.id) == schema_scan["id"]
 assert store.get_schema_scan("github:2", schema_scan["id"]) is None
 print("PASS schema scans and owner isolation")
 
+# Upgrade from schema version 1: an existing database gets the new finding
+# detail columns when the API applies the schema again after SCHEMA_VERSION
+# changed. Simulate a v1 database and a fresh process.
+with psycopg.connect(URI, autocommit=True) as conn:
+    conn.execute("ALTER TABLE findings DROP COLUMN explanation")
+    conn.execute("DELETE FROM schema_migrations WHERE version = 2")
+store._schema_ready = False  # noqa: SLF001 - simulate a new process
+store.ping()
+with psycopg.connect(URI, autocommit=True) as conn:
+    rows = conn.execute(
+        "SELECT column_name FROM information_schema.columns WHERE table_name = 'findings'"
+    ).fetchall()
+    columns = {row[0] for row in rows}
+    version = conn.execute("SELECT max(version) FROM schema_migrations").fetchone()[0]
+assert {
+    "evidence",
+    "explanation",
+    "impact",
+    "suggested_fix",
+    "best_action",
+} <= columns, columns
+assert version == 2, version
+upgraded = store.get_scan(user.id, scan_id)
+assert upgraded is not None and upgraded["findings"][0]["explanation"] == ""
+print("PASS schema version 1 database upgrades in place to version 2")
+
 # RLS: a role that is not the table owner must see nothing and cannot insert.
 # Supabase creates these roles by default; here we simulate the same situation.
 with psycopg.connect(URI, autocommit=True) as conn:

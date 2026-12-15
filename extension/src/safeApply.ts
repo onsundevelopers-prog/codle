@@ -1,18 +1,20 @@
 import * as vscode from "vscode";
 import { CodleApi } from "./api";
+import { canApplyFix, isNoteOnlyFix } from "./fixPolicy";
 import { StoredIssue } from "./types";
 
 /**
  * Self-correcting Accept flow:
  *
- *  1. Snapshot the document.
- *  2. Apply the fix.
- *  3. Verify the whole file still parses (backend syntax check).
- *  4. Valid   -> brief green checkmark, popup closes, re-analysis runs.
- *     Invalid -> roll back to the snapshot, build a guaranteed-safe fallback
- *                (comment-annotated original line), verify it, and type it in
- *                with a typewriter animation. If even that fails, leave the
- *                user's code untouched and tell them why.
+ *  1. Refuse findings that have no real fix (for example a FIXME comment).
+ *  2. Snapshot the document.
+ *  3. Apply the fix.
+ *  4. Verify the whole file still parses (backend syntax check).
+ *  5. Valid   -> brief green checkmark, re-analysis runs.
+ *     Invalid -> restore the snapshot, ask the backend for a verified repair
+ *                (for example a missing import) and apply it only when it
+ *                passes the same checks. If no repair is verified, the user's
+ *                code stays unchanged and Codle says why.
  */
 
 const checkmarkDecoration = vscode.window.createTextEditorDecorationType({
@@ -26,6 +28,7 @@ const checkmarkDecoration = vscode.window.createTextEditorDecorationType({
 export type ApplyOutcome =
   | { status: "applied" }
   | { status: "self-corrected" }
+  | { status: "refused"; reason: string }
   | { status: "rolled-back"; reason: string }
   | { status: "failed" };
 
@@ -126,39 +129,28 @@ async function typewriterReplace(
   return true;
 }
 
-function buildCommentFallback(
-  document: vscode.TextDocument,
-  line: number,
-  issue: StoredIssue
-): string {
-  const original = document.lineAt(Math.min(line, document.lineCount - 1)).text;
-  const advice = issue.suggested_fix || issue.message || "review this line";
-  const lang = languageFor(document);
-  // CSS/HTML: NEVER return a bare value — keep the full declaration line.
-  if (
-    lang === "css" ||
-    lang === "scss" ||
-    lang === "less" ||
-    lang === "html" ||
-    (original.includes(":") && /\d+px/.test(original))
-  ) {
-    return `${original.replace(/\s+$/, "")} /* FIXME(codle): ${advice} */`;
-  }
-  if (lang === "python") {
-    return `${original.replace(/\s+$/, "")}  # FIXME(codle): ${advice}`;
-  }
-  return `${original.replace(/\s+$/, "")} /* FIXME(codle): ${advice} */`;
-}
-
 export async function safeApplyFix(
   api: CodleApi,
   document: vscode.TextDocument,
   issue: StoredIssue,
   range: vscode.Range
 ): Promise<ApplyOutcome> {
+  if (!canApplyFix(issue)) {
+    return {
+      status: "refused",
+      reason: "Codle has no verified automatic fix for this finding. Apply the guidance by hand.",
+    };
+  }
+
   const fixCode = (issue.fix_code ?? "")
     .replace(/^```[\w]*\n?/, "")
     .replace(/\n?```$/, "");
+  if (isNoteOnlyFix(fixCode)) {
+    return {
+      status: "refused",
+      reason: "A comment marker is not a repair. The original problem would stay in place.",
+    };
+  }
   const snapshot = document.getText();
   const language = languageFor(document);
   // Errors that existed BEFORE we touched anything (from other linters etc.)
@@ -235,9 +227,8 @@ export async function safeApplyFix(
     await vscode.commands.executeCommand("undo");
   }
 
-  // Auto-repair WITHOUT another user click: ask the backend for a real fix
-  // (may add missing imports / define DB vars / rewrite the block). Verify
-  // before applying so we never leave the user with new errors.
+  // Ask the backend for a verified repair (may add missing imports / rewrite
+  // the block). It is applied only after it passes the same checks.
   const repair = await api.repair({
     language,
     content: snapshot,
@@ -249,7 +240,7 @@ export async function safeApplyFix(
     error: reason || "fix introduced syntax/editor errors",
   });
 
-  if (repair?.fix_code) {
+  if (repair?.fix_code && !isNoteOnlyFix(repair.fix_code)) {
     const startLine = Math.min(Math.max(0, repair.line - 1), document.lineCount - 1);
     const endLine = Math.min(
       Math.max(startLine, repair.end_line - 1),
@@ -261,52 +252,23 @@ export async function safeApplyFix(
     );
     const typed = await typewriterReplace(document, repairRange, repair.fix_code);
     if (typed) {
+      const repairVerdict = await api.verify(language, document.getText());
       const repairBroke =
-        (await api.verify(language, document.getText()))?.valid === false ||
+        repairVerdict?.valid === false ||
         (await newErrorsAfterEdit(document.uri, baselineErrors)) > 0;
       if (!repairBroke) {
         flashCheckmark(document, startLine);
         return { status: "self-corrected" };
       }
-      await replaceWholeDocument(document, snapshot);
     }
-  }
-
-  // Last resort: comment annotation only (never invents new errors).
-  const fallback = buildCommentFallback(document, range.start.line, issue);
-  const fallbackContent = document
-    .getText()
-    .split("\n")
-    .map((ln, i) => (i === range.start.line ? fallback : ln))
-    .join("\n");
-  const fallbackVerdict = await api.verify(language, fallbackContent);
-  if (fallbackVerdict && !fallbackVerdict.valid) {
-    return {
-      status: "rolled-back",
-      reason: reason || "the fix would have broken the file",
-    };
-  }
-
-  const lineRange = document.lineAt(
-    Math.min(range.start.line, document.lineCount - 1)
-  ).range;
-  const typed = await typewriterReplace(document, lineRange, fallback);
-  if (!typed) {
-    return {
-      status: "rolled-back",
-      reason: reason || "the fix would have broken the file",
-    };
-  }
-
-  const stillBroken = await newErrorsAfterEdit(document.uri, baselineErrors);
-  if (stillBroken > 0) {
+    // A repair that broke the file or could not be typed is discarded.
     await replaceWholeDocument(document, snapshot);
-    return {
-      status: "rolled-back",
-      reason: reason || "the fix would have broken the file",
-    };
   }
 
-  flashCheckmark(document, range.start.line);
-  return { status: "self-corrected" };
+  // No verified repair exists. Leave the user's code exactly as it was; never
+  // write a comment marker and call it repaired.
+  return {
+    status: "rolled-back",
+    reason: reason || "the fix would have broken the file",
+  };
 }

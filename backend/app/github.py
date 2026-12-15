@@ -443,7 +443,15 @@ async def _fetch_blob(owner: str, repo: str, sha: str, token: str | None) -> str
         return None
 
 
-def _finding(path: str, issue: Any) -> dict[str, Any]:
+def _evidence_line(content: str, line: int) -> str:
+    """The exact source line a finding points at, trimmed for storage."""
+    lines = content.splitlines()
+    if line < 1 or line > len(lines):
+        return ""
+    return lines[line - 1].strip()[:400]
+
+
+def _finding(path: str, issue: Any, content: str = "") -> dict[str, Any]:
     fingerprint = hashlib.sha256(
         f"{issue.rule_id}:{path}:{issue.line}:{issue.column}".encode("utf-8")
     ).hexdigest()
@@ -458,6 +466,11 @@ def _finding(path: str, issue: Any) -> dict[str, Any]:
         "column": issue.column,
         "end_line": issue.end_line,
         "end_column": issue.end_column,
+        "evidence": _evidence_line(content, issue.line),
+        "explanation": (issue.explanation or "")[:2000],
+        "impact": (issue.impact or "")[:1000],
+        "suggested_fix": (issue.suggested_fix or "")[:1000],
+        "best_action": (issue.best_action or "")[:600],
         "fingerprint": fingerprint,
     }
 
@@ -475,7 +488,7 @@ async def _analyze_source(
             AnalyzeRequest(file_path=path, language=language, content=content),
             use_ai=False,
         )
-        findings.extend(_finding(path, issue) for issue in response.issues)
+        findings.extend(_finding(path, issue, content) for issue in response.issues)
         return True
     except Exception as exc:  # Keep one bad file from dropping the whole scan.
         errors.append(f"{path}: {type(exc).__name__}")

@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { runDeviceLogin } from "./deviceFlow";
 import { AuthResponse } from "./types";
 
 const TOKEN_KEY = "codle.accessToken";
@@ -13,7 +14,12 @@ export class AuthManager {
 
   async getUser(): Promise<AuthResponse["user"] | undefined> {
     const raw = await this.secrets.get(USER_KEY);
-    return raw ? JSON.parse(raw) : undefined;
+    if (!raw) return undefined;
+    try {
+      return JSON.parse(raw) as AuthResponse["user"];
+    } catch {
+      return undefined;
+    }
   }
 
   async isAuthenticated(): Promise<boolean> {
@@ -30,12 +36,22 @@ export class AuthManager {
     await this.secrets.delete(USER_KEY);
   }
 
-  async login(): Promise<boolean> {
-    // Do not create a fake local session. A real GitHub OAuth callback must
-    // return a backend-issued session before this command can sign in.
-    vscode.window.showErrorMessage(
-      "Codle: GitHub sign-in is not configured in this build. Start the backend with its GitHub OAuth settings first."
-    );
-    return false;
+  /**
+   * Real GitHub sign-in through the Codle backend device flow.
+   * The token is stored in VS Code SecretStorage, never in workspace files.
+   */
+  async login(
+    backendUrl: string,
+    onCode: (info: { userCode: string; verificationUri: string; expiresInSeconds: number }) => void | Promise<void>,
+    signal?: AbortSignal,
+  ): Promise<AuthResponse["user"]> {
+    const session = await runDeviceLogin({ backendUrl, onCode, signal });
+    const response: AuthResponse = {
+      access_token: session.access_token,
+      token_type: session.token_type ?? "bearer",
+      user: session.user,
+    };
+    await this.saveSession(response);
+    return session.user;
   }
 }

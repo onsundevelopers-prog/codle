@@ -32,7 +32,6 @@ export function ScanPage() {
               <span className="mac-title-page">Scan</span>
             </>
           }
-          toolbar={<span className="mac-toolbar-chip is-optional">Development build</span>}
         >
           <div className="p-7 sm:p-10">
             <span className="inline-flex items-center rounded-full border border-emerald-300/25 bg-emerald-400/10 px-2.5 py-1 text-[10px] font-medium uppercase tracking-wider text-emerald-200">
