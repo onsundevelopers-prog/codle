@@ -15,4 +15,5 @@ backend/dist/
 __pycache__/
 .env
 backend/.env
+.env.local
 *.vsix
