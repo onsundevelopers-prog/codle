@@ -1,0 +1,13 @@
+# Codle product site
+# Public product pages are open to search and AI answer crawlers.
+# No training opt-out: the same public facts are in /llms.txt and /pricing.md.
+User-agent: *
+Allow: /
+
+# App routes. These are not public content.
+Disallow: /api/
+Disallow: /dashboard
+Disallow: /login
+Disallow: /auth/callback
+
+# Add a Sitemap line after the production domain is set.

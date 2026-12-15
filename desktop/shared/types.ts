@@ -221,6 +221,10 @@ export interface ScanProgress {
 
 export interface CodleApi {
   bootstrap(): Promise<Bootstrap>;
+  openFullWindow(page?: AppPage): Promise<void>;
+  showSidePanel(): Promise<void>;
+  hideSidePanel(): Promise<void>;
+  setSidePanelPinned(pinned: boolean): Promise<void>;
   chooseProject(): Promise<ProjectRecord | null>;
   addProject(root: string): Promise<ProjectRecord>;
   removeProject(projectId: string): Promise<void>;
@@ -248,6 +252,7 @@ export interface CodleApi {
   onDiagnostics(listener: (diagnostics: Diagnostic[]) => void): () => void;
   onChanges(listener: (changes: ChangeRecord[]) => void): () => void;
   onToast(listener: (message: string) => void): () => void;
+  onNavigate(listener: (page: AppPage) => void): () => void;
 }
 
 export interface SettingsPatch {

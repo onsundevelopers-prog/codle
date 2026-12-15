@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 
 import type {
+  AppPage,
   AssistantAnswer,
   AssistantAskRequest,
   Bootstrap,
@@ -28,6 +29,11 @@ function subscribe<T>(channel: string, listener: (value: T) => void): () => void
 
 const api: CodleApi = {
   bootstrap: () => invoke<Bootstrap>("codle:bootstrap"),
+  openFullWindow: (page) => invoke<void>("codle:window:openFull", page),
+  showSidePanel: () => invoke<void>("codle:window:showPanel"),
+  hideSidePanel: () => invoke<void>("codle:window:hidePanel"),
+  setSidePanelPinned: (pinned) =>
+    invoke<void>("codle:window:setPanelPinned", pinned),
   chooseProject: () => invoke<ProjectRecord | null>("codle:project:choose"),
   addProject: (root) => invoke<ProjectRecord>("codle:project:add", root),
   removeProject: (id) => invoke<void>("codle:project:remove", id),
@@ -64,6 +70,7 @@ const api: CodleApi = {
     subscribe<Diagnostic[]>("codle:diagnostics", listener),
   onChanges: (listener) => subscribe<ChangeRecord[]>("codle:changes", listener),
   onToast: (listener) => subscribe<string>("codle:toast", listener),
+  onNavigate: (listener) => subscribe<AppPage>("codle:navigate", listener),
 };
 
 contextBridge.exposeInMainWorld("codle", api);

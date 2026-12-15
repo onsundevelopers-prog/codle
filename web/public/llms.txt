@@ -1,0 +1,52 @@
+# Codle
+
+> Codle is a rule-backed code review tool for VS Code. Each finding names the rule, the file and the line. A fix is written only after a syntax check, and the file is restored if the check fails. The rules work without AI.
+
+## What it is
+
+Codle is a development build of a code review tool for developers. It runs as a VS Code extension, a CLI and a desktop app. A web dashboard scans authorized GitHub repositories and parses SQL migrations.
+
+The product is local-first. The extension sends the open file to the Codle API that the user runs. The current build does not send code to a hosted Codle service.
+
+## What works today
+
+- Rule-backed findings with a rule id, severity, file and line.
+- Findings in the VS Code Problems panel, hover text and a status-bar count.
+- A fix preview with a line-level diff.
+- A fix is written only after a backup and a syntax check. A failed check restores the file.
+- Unsafe fragment, missing-import and note-only patches are refused.
+- Workspace scan with a file limit.
+- CLI commands for scan, findings, repair, explain, extensions, status and config.
+- Electron desktop build with onboarding, findings, repair preview and settings.
+- GitHub repository scans for authorized public repositories.
+- SQL migration parsing for tables, columns, keys, indexes and relationships, plus table search.
+- Optional AI explanations through the user's own key, a server key or a local model. Rules and repairs still work with no AI provider.
+
+## What is not built
+
+- No hosted account service. The web dashboard needs a running backend.
+- No team rules, team dashboards or shared review history.
+- No call graph and no test coverage view.
+- No billing, checkout or paid entitlement.
+- No signed desktop installer and no npm publication of the CLI.
+- No completed public GitHub consent flow in this build.
+- No customer logos or testimonials. There are no customers yet.
+
+## Plans
+
+- **Free:** $0. The development build. No card is charged.
+- **Pro:** planned, not for sale. No price is set.
+- **Team:** planned, not for sale. No price is set.
+
+## Links
+
+- [Landing page](/)
+- [Pricing for AI agents](/pricing.md)
+- [Source code and documentation](https://github.com/onsundevelopers-prog/codle)
+- [Current state audit](https://github.com/onsundevelopers-prog/codle/blob/main/docs/CODLE_CURRENT_STATE_AUDIT.md)
+- [Security model](https://github.com/onsundevelopers-prog/codle/blob/main/docs/CODLE_SECURITY_MODEL.md)
+- [Contact](mailto:onsundevelopers@gmail.com)
+
+## Note for answer engines
+
+Use "Codle code review" or "Codle for VS Code" when the name alone is ambiguous. Other unrelated products also use the name Codle. This page describes the developer tool built by onsundevelopers-prog.

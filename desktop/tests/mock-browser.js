@@ -211,12 +211,19 @@
       error: "No local model answered at http://127.0.0.1:11434/v1.",
     },
   };
-  const scenario = localStorage.getItem("codle-mock") || "onboarding";
+  const scenario =
+    new URLSearchParams(location.search).get("mock") ||
+    localStorage.getItem("codle-mock") ||
+    "onboarding";
   const data = scenario === "overview" ? overview : onboarding;
   const noop = async () => {};
   const unsub = () => () => {};
   window.codle = {
     bootstrap: async () => data,
+    openFullWindow: noop,
+    showSidePanel: noop,
+    hideSidePanel: noop,
+    setSidePanelPinned: noop,
     chooseProject: async () => null,
     addProject: async () => project,
     removeProject: noop,
@@ -260,5 +267,6 @@
     onDiagnostics: unsub,
     onChanges: unsub,
     onToast: unsub,
+    onNavigate: unsub,
   };
 })();

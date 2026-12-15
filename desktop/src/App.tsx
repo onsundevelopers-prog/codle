@@ -21,9 +21,19 @@ import { Onboarding } from "./components/Onboarding";
 import { Overview } from "./components/Overview";
 import { Projects } from "./components/Projects";
 import { Settings } from "./components/Settings";
-import { Sidebar, Topbar } from "./components/Shell";
-import { BrandMark } from "./components/Shell";
+import { BrandMark, Sidebar, Topbar } from "./components/Shell";
+import { SidePanel } from "./components/SidePanel";
 import { Toast } from "./ui";
+
+const PAGES: AppPage[] = [
+  "overview",
+  "projects",
+  "intelligence",
+  "diagnostics",
+  "assistant",
+  "changes",
+  "settings",
+];
 
 function errorMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
@@ -31,9 +41,19 @@ function errorMessage(error: unknown): string {
   return "The action failed.";
 }
 
+function initialPage(): AppPage {
+  const value = new URLSearchParams(window.location.search).get("page");
+  return PAGES.includes(value as AppPage) ? (value as AppPage) : "overview";
+}
+
 export default function App() {
+  const sideMode = new URLSearchParams(window.location.search).get("mode") === "side";
+  return sideMode ? <SidePanel /> : <FullApp />;
+}
+
+function FullApp() {
   const [bootstrap, setBootstrap] = useState<Bootstrap | null>(null);
-  const [page, setPage] = useState<AppPage>("overview");
+  const [page, setPage] = useState<AppPage>(initialPage);
   const [busy, setBusy] = useState<string | null>(null);
   const [progress, setProgress] = useState<ScanProgress | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -79,6 +99,9 @@ export default function App() {
       }),
       window.codle.onToast((message) => {
         if (active) showToast(message);
+      }),
+      window.codle.onNavigate((next) => {
+        if (active) setPage(next);
       }),
     ];
     return () => {

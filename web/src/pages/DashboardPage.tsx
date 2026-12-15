@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { AISettingsCard } from "@/components/AISettingsCard";
 import { BrandMark } from "@/components/Brand";
+import { FeaturedCrmDemoSection } from "@/components/ui/featured-crm-demo-section";
 import {
   API_URL,
   api,
@@ -423,8 +424,30 @@ export function DashboardPage() {
         {loading && <p className="mt-8 text-sm text-neutral-500">Loading your workspace…</p>}
 
         {!loading && (
+          <FeaturedCrmDemoSection
+            plan={profile?.plan ?? "free"}
+            githubConnected={Boolean(github?.connected)}
+            githubLogin={github?.login ?? null}
+            scansCount={scans.length}
+            latestScan={scans[0] ?? null}
+            selectedScan={scan}
+            schemaScansCount={schemaScans.length}
+            latestSchema={schemaScans[0] ?? null}
+            onScanAnother={() =>
+              document.getElementById("github-scan")?.scrollIntoView({
+                behavior: "smooth",
+                block: "start",
+              })
+            }
+          />
+        )}
+
+        {!loading && (
           <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
-            <section className="rounded-xl border border-white/[0.12] bg-[#050505] p-5">
+            <section
+              id="github-scan"
+              className="scroll-mt-6 rounded-xl border border-white/[0.12] bg-[#050505] p-5"
+            >
               <div className="flex items-start justify-between gap-4">
                 <div>
                   <p className="text-xs font-medium uppercase tracking-wider text-neutral-500">GitHub</p>

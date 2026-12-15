@@ -6,6 +6,7 @@ out/
 desktop/dist/
 desktop/dist-electron/
 desktop/release/
+.vercel/
 desktop/*.log
 desktop/resources/backend/codle-core
 desktop/resources/backend/codle-core.exe

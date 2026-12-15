@@ -7,12 +7,14 @@ import {
   ipcMain,
   Menu,
   nativeImage,
+  screen,
   shell,
   Tray,
   type IpcMainInvokeEvent,
 } from "electron";
 import { autoUpdater } from "electron-updater";
 
+import type { AppPage } from "../shared/types";
 import { AppController } from "./app";
 
 const isDev = !app.isPackaged;
@@ -25,9 +27,11 @@ const launchHidden = process.argv.includes("--hidden");
 
 let controller: AppController | null = null;
 let window: BrowserWindow | null = null;
+let sideWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let quitting = false;
 let forceQuit = false;
+let showSideOnReady = false;
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -42,15 +46,46 @@ function trayImage(): Electron.NativeImage {
   );
 }
 
-function showWindow(): void {
+function loadRenderer(win: BrowserWindow, query: Record<string, string> = {}): void {
+  if (isDev && devUrl) {
+    const url = new URL(devUrl);
+    for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
+    void win.loadURL(url.toString());
+    return;
+  }
+  const file = path.join(__dirname, "../dist/index.html");
+  if (Object.keys(query).length > 0) {
+    void win.loadFile(file, { query });
+  } else {
+    void win.loadFile(file);
+  }
+}
+
+function showWindow(page?: AppPage): void {
   if (!window || window.isDestroyed()) {
-    window = createWindow();
+    window = createWindow(page);
   }
   window.show();
   window.focus();
+  if (page && window.webContents.getURL()) {
+    window.webContents.send("codle:navigate", page);
+  }
 }
 
-function createWindow(): BrowserWindow {
+function showSidePanel(): void {
+  if (!sideWindow || sideWindow.isDestroyed()) {
+    showSideOnReady = true;
+    sideWindow = createSideWindow();
+    return;
+  }
+  if (sideWindow.webContents.isLoadingMainFrame()) {
+    showSideOnReady = true;
+    return;
+  }
+  sideWindow.showInactive();
+}
+
+function createWindow(page?: AppPage): BrowserWindow {
   const win = new BrowserWindow({
     width: 1440,
     height: 920,
@@ -72,10 +107,6 @@ function createWindow(): BrowserWindow {
   });
   controller?.attachWindow(win);
 
-  win.once("ready-to-show", () => {
-    if (!launchHidden) win.show();
-  });
-
   win.on("close", (event) => {
     if (!quitting && controller?.settings.get().backgroundMonitoring) {
       event.preventDefault();
@@ -86,8 +117,11 @@ function createWindow(): BrowserWindow {
 
   win.on("closed", () => {
     window = null;
-    controller?.attachWindow(null);
+    controller?.detachWindow(win);
   });
+
+  win.on("show", () => controller?.refreshWatchers());
+  win.on("hide", () => controller?.refreshWatchers());
 
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith("https://")) void shell.openExternal(url);
@@ -98,11 +132,80 @@ function createWindow(): BrowserWindow {
   });
   win.webContents.on("will-attach-webview", (event) => event.preventDefault());
 
-  if (isDev && devUrl) {
-    void win.loadURL(devUrl);
-  } else {
-    void win.loadFile(path.join(__dirname, "../dist/index.html"));
+  loadRenderer(win, page ? { page } : {});
+  return win;
+}
+
+function createSideWindow(): BrowserWindow {
+  const area = screen.getPrimaryDisplay().workArea;
+  const width = 396;
+  const height = Math.max(540, Math.min(820, area.height - 40));
+  const win = new BrowserWindow({
+    width,
+    height,
+    x: area.x + area.width - width - 18,
+    y: area.y + 20,
+    minWidth: 340,
+    minHeight: 480,
+    maxWidth: 520,
+    backgroundColor: "#0a0e0c",
+    title: "Codle",
+    show: false,
+    frame: false,
+    resizable: true,
+    maximizable: false,
+    fullscreenable: false,
+    alwaysOnTop: true,
+    skipTaskbar: false,
+    hasShadow: true,
+    autoHideMenuBar: true,
+    icon: path.join(resourcesDir, "icon.png"),
+    webPreferences: {
+      preload: path.join(__dirname, "preload.cjs"),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      webviewTag: false,
+      spellcheck: false,
+    },
+  });
+  controller?.attachWindow(win);
+  win.setAlwaysOnTop(true, "floating");
+  if (process.platform === "darwin") {
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   }
+
+  win.once("ready-to-show", () => {
+    if (showSideOnReady || !launchHidden) {
+      showSideOnReady = false;
+      win.showInactive();
+    }
+  });
+
+  win.on("close", (event) => {
+    if (quitting) return;
+    event.preventDefault();
+    win.hide();
+    controller?.refreshWatchers();
+  });
+
+  win.on("closed", () => {
+    sideWindow = null;
+    controller?.detachWindow(win);
+  });
+  win.on("show", () => controller?.refreshWatchers());
+  win.on("hide", () => controller?.refreshWatchers());
+
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith("https://")) void shell.openExternal(url);
+    return { action: "deny" };
+  });
+  win.webContents.on("will-navigate", (event, url) => {
+    if (url !== win.webContents.getURL()) event.preventDefault();
+  });
+  win.webContents.on("will-attach-webview", (event) => event.preventDefault());
+
+  loadRenderer(win, { mode: "side" });
   return win;
 }
 
@@ -113,7 +216,8 @@ function updateTrayMenu(): void {
   const settings = controller.settings.get();
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: "Open Codle", click: showWindow },
+      { label: "Show side panel", click: showSidePanel },
+      { label: "Open full window", click: () => showWindow() },
       {
         label: project ? `Scan ${project.name}` : "Scan active project",
         enabled: Boolean(project),
@@ -161,7 +265,7 @@ function createTray(): void {
   try {
     tray = new Tray(trayImage());
     tray.setToolTip("Codle — local coding intelligence");
-    tray.on("click", showWindow);
+    tray.on("click", () => showSidePanel());
     updateTrayMenu();
   } catch {
     tray = null;
@@ -199,6 +303,14 @@ function registerIpc(): void {
   const c = controller;
 
   handle("codle:bootstrap", () => c.buildState());
+  handle("codle:window:openFull", (page) =>
+    showWindow(typeof page === "string" ? (page as AppPage) : undefined),
+  );
+  handle("codle:window:showPanel", () => showSidePanel());
+  handle("codle:window:hidePanel", () => sideWindow?.hide());
+  handle("codle:window:setPanelPinned", (pinned) => {
+    sideWindow?.setAlwaysOnTop(Boolean(pinned), "floating");
+  });
   handle("codle:project:choose", () => c.chooseProject());
   handle("codle:project:add", (root) => c.addProject(requireString(root, "Project path")));
   handle("codle:project:remove", (id) => c.removeProject(requireString(id, "Project id")));
@@ -287,20 +399,23 @@ function configureAutoUpdater(): void {
 async function bootstrap(): Promise<void> {
   app.setAppUserModelId("com.codle.desktop");
   controller = new AppController(app.getPath("userData"), backendDir, resourcesDir, app.isPackaged);
+  showSideOnReady = !launchHidden;
+  sideWindow = createSideWindow();
   window = createWindow();
   registerIpc();
   createTray();
   controller.settings.applyLoginItem();
   await controller.initialize();
   updateTrayMenu();
+  if (!launchHidden && controller.buildState().firstRun) showWindow();
   if (app.isPackaged) {
     configureAutoUpdater();
     applyAutoUpdate(controller.settings.get().autoUpdate);
   }
 }
 
-app.on("second-instance", showWindow);
-app.on("activate", showWindow);
+app.on("second-instance", showSidePanel);
+app.on("activate", showSidePanel);
 app.on("window-all-closed", () => {
   if (!controller?.settings.get().backgroundMonitoring) app.quit();
 });

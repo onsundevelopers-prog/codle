@@ -85,7 +85,7 @@ export class AppController {
     hasKey: false,
     error: null as string | null,
   };
-  private window: BrowserWindow | null = null;
+  private readonly windows = new Set<BrowserWindow>();
 
   constructor(
     private readonly userDataDir: string,
@@ -123,8 +123,18 @@ export class AppController {
     });
   }
 
-  attachWindow(window: BrowserWindow | null): void {
-    this.window = window;
+  attachWindow(window: BrowserWindow): void {
+    this.windows.add(window);
+  }
+
+  detachWindow(window: BrowserWindow): void {
+    this.windows.delete(window);
+  }
+
+  private send(channel: string, value: unknown): void {
+    for (const window of this.windows) {
+      if (!window.isDestroyed()) window.webContents.send(channel, value);
+    }
   }
 
   async initialize(): Promise<void> {
@@ -227,34 +237,30 @@ export class AppController {
   }
 
   emitState(): void {
-    if (!this.window || this.window.isDestroyed()) return;
-    this.window.webContents.send("codle:state", this.buildState());
+    this.send("codle:state", this.buildState());
   }
 
   emitChanges(): void {
-    if (!this.window || this.window.isDestroyed()) return;
-    this.window.webContents.send("codle:changes", this.changes.list());
+    this.send("codle:changes", this.changes.list());
   }
 
   private emitDiagnostics(projectId: string): void {
-    if (!this.window || this.window.isDestroyed()) return;
-    const diagnostics = this.analyses.get(projectId)?.diagnostics ?? [];
-    this.window.webContents.send("codle:diagnostics", diagnostics);
+    this.send("codle:diagnostics", this.analyses.get(projectId)?.diagnostics ?? []);
   }
 
   private emitProgress(progress: ScanProgress): void {
-    if (!this.window || this.window.isDestroyed()) return;
-    this.window.webContents.send("codle:scan-progress", progress);
+    this.send("codle:scan-progress", progress);
   }
 
   private toast(message: string): void {
-    if (!this.window || this.window.isDestroyed()) return;
-    this.window.webContents.send("codle:toast", message);
+    this.send("codle:toast", message);
   }
 
   refreshWatchers(): void {
     const state = this.settings.get();
-    const visible = Boolean(this.window?.isVisible());
+    const visible = [...this.windows].some(
+      (window) => !window.isDestroyed() && window.isVisible(),
+    );
     const projects = state.backgroundMonitoring
       ? state.projects
       : visible
