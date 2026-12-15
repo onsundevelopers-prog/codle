@@ -1,0 +1,9 @@
+# Local build output and test artifacts are not part of the deployment.
+backend/.venv
+desktop/release
+desktop/dist
+desktop/dist-electron
+extension/*.vsix
+shots
+**/node_modules
+**/__pycache__
