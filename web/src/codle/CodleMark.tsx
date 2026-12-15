@@ -3,35 +3,23 @@ type MarkProps = {
   className?: string;
 };
 
-/** Codle's mark: a code bracket pair around a signal dot. */
+/** Codle's mark: four curved blades around a light diamond. */
 export function CodleMark({ size = 22, className = "" }: MarkProps) {
   return (
     <svg
       width={size}
       height={size}
-      viewBox="0 0 32 32"
+      viewBox="0 0 512 512"
       fill="none"
       aria-hidden="true"
       className={className}
     >
-      <rect x="1" y="1" width="30" height="30" rx="9" fill="#0B0F0D" />
-      <rect
-        x="1.5"
-        y="1.5"
-        width="29"
-        height="29"
-        rx="8.5"
-        stroke="#FFFFFF"
-        strokeOpacity=".14"
-      />
+      <rect width="512" height="512" rx="112" fill="#F2F2F2" />
       <path
-        d="M13 10.5 8.6 16l4.4 5.5M19 10.5 23.4 16 19 21.5"
-        stroke="#FFFFFF"
-        strokeWidth="2.1"
-        strokeLinecap="round"
-        strokeLinejoin="round"
+        fill="#111111"
+        fillRule="evenodd"
+        d="M256 56a200 200 0 1 0 0 400 200 200 0 1 0 0-400Z M256 48q0 208 208 208-208 0-208 208 0-208-208-208 208 0 208-208Z"
       />
-      <circle cx="16" cy="16" r="1.7" fill="#5BE3B0" />
     </svg>
   );
 }

@@ -32,14 +32,13 @@ const PAGE_LABEL = Object.fromEntries(
 export function BrandMark({ small = false }: { small?: boolean }) {
   return (
     <span className={`brand-mark ${small ? "brand-mark--sm" : ""}`} aria-hidden="true">
-      <svg viewBox="0 0 32 32" fill="none">
+      <svg viewBox="0 0 512 512" fill="none">
+        <rect width="512" height="512" rx="112" fill="#F2F2F2" />
         <path
-          d="M23.5 9.4A10 10 0 1 0 23.7 22"
-          stroke="currentColor"
-          strokeWidth="4.4"
-          strokeLinecap="round"
+          fill="#111111"
+          fillRule="evenodd"
+          d="M256 56a200 200 0 1 0 0 400 200 200 0 1 0 0-400Z M256 48q0 208 208 208-208 0-208 208 0-208-208-208 208 0 208-208Z"
         />
-        <path d="M19 14.7h6.2v5.2H19z" fill="currentColor" opacity=".55" />
       </svg>
     </span>
   );

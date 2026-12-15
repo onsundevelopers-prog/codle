@@ -260,15 +260,16 @@ pre {
   height: 30px;
   flex: none;
   place-items: center;
-  border: 1px solid #243a2f;
-  border-radius: 8px;
-  background: #0e1712;
-  color: var(--green);
+  overflow: hidden;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #111;
 }
 
 .brand-mark svg {
-  width: 20px;
-  height: 20px;
+  width: 100%;
+  height: 100%;
 }
 
 .brand-mark--sm {
@@ -3329,10 +3330,6 @@ body:has(.side-panel) {
   font-size: 14px;
   font-weight: 560;
   letter-spacing: -0.02em;
-}
-
-.side-brand .brand-mark {
-  color: var(--green);
 }
 
 .side-build {
