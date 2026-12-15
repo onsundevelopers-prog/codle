@@ -1,0 +1,52 @@
+appId: com.codle.desktop
+productName: Codle
+copyright: Copyright © 2026 Codle
+asar: true
+npmRebuild: false
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**
+  - dist-electron/**
+  - node_modules/**/*
+  - package.json
+extraResources:
+  - from: resources/tray.png
+    to: tray.png
+  - from: resources/icon.png
+    to: icon.png
+  - from: resources/backend
+    to: backend
+    filter:
+      - "**/*"
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: build/icon.ico
+  artifactName: Codle-Setup-${version}.${ext}
+nsis:
+  oneClick: true
+  perMachine: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Codle
+  deleteAppDataOnUninstall: true
+  runAfterFinish: true
+  include: build/installer.nsh
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
+mac:
+  target: dmg
+  category: public.app-category.developer-tools
+  icon: build/icon.png
+linux:
+  target: AppImage
+  category: Development
+  icon: build/icon.png
+publish:
+  provider: github
+  owner: onsundevelopers-prog
+  repo: codle

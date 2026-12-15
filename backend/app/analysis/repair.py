@@ -134,14 +134,16 @@ async def _gemini_json(cfg: AIConfig, prompt: str) -> dict:
 
 async def _openai_json(cfg: AIConfig, prompt: str) -> dict:
     client = openai_client(cfg)
-    response = await client.chat.completions.create(
-        model=cfg.model,
-        messages=[
+    request: dict = {
+        "model": cfg.model,
+        "messages": [
             {"role": "system", "content": "Return only valid JSON."},
             {"role": "user", "content": prompt},
         ],
-        response_format={"type": "json_object"},
-        temperature=0.1,
-        max_tokens=1200,
-    )
+        "temperature": 0.1,
+        "max_tokens": 1200,
+    }
+    if cfg.provider != "local":
+        request["response_format"] = {"type": "json_object"}
+    response = await client.chat.completions.create(**request)
     return json.loads(response.choices[0].message.content or "{}")

@@ -1,5 +1,7 @@
 # Desktop architecture
 
+> **Current implementation:** see [desktop/README.md](../desktop/README.md) and [DESKTOP-ACCEPTANCE.md](DESKTOP-ACCEPTANCE.md). This document describes an earlier design; some paths and module names differ from the shipped `desktop/` code.
+
 ## Framework decision
 
 Selected: **Electron**.
@@ -17,7 +19,7 @@ Tauri was not selected because it would add a Rust toolchain and a WebView2 depe
 
 ## Process model
 
-- `desktop/electron/main.cjs`: Electron main process. Owns files, dialogs, scans, repairs, extension discovery, settings and the OS key store.
+- `desktop/electron/main.ts`: Electron main process. Owns the window, tray, IPC, updates and startup. The controller in `desktop/electron/app.ts` owns scans, changes, settings and the local core.
 - `desktop/electron/preload.cjs`: narrow `contextBridge` API. No `ipcRenderer`, `fs` or `child_process` is exposed to the page.
 - `desktop/src/App.tsx`: React renderer. No Node integration.
 - `desktop/electron/main.bundle.cjs`: esbuild bundle of the main process plus `@codle/core`, built by `build-main.mjs`.
@@ -61,7 +63,7 @@ npm run dist       # installer targets
 
 The package config declares:
 
-- Windows: NSIS x64, per-user install, selectable install directory.
+- Windows: NSIS x64, one-click per-user install.
 - Linux: AppImage.
 - macOS: DMG.
 

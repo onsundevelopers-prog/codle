@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 
 from app import store
 from app.ai_provider import (
@@ -20,6 +20,7 @@ from app.ai_provider import (
 )
 from app.config import settings
 from app.crypto import encrypt_secret
+from app.local_auth import LOCAL_USER_ID, resolve_request_user
 from app.models import AISettingsRequest, UserProfile
 from app.rate_limit import check_ai_test_limits
 from app.routers.auth import get_current_user
@@ -118,6 +119,23 @@ async def save_settings(
 async def delete_settings(user: UserProfile = Depends(get_current_user)) -> None:
     store.delete_ai_settings(user.id)
     return None
+
+
+@router.post("/test-local")
+async def test_local_provider(
+    request: Request,
+    authorization: str = Header(default=""),
+) -> dict:
+    """Connection test for the desktop app. Local token only."""
+    user = resolve_request_user(authorization)
+    if user.id != LOCAL_USER_ID:
+        raise HTTPException(status_code=403, detail="This test is only available to the desktop app.")
+    check_ai_test_limits(request, user.id)
+    cfg = await resolve_ai(None)
+    if cfg is None:
+        return {"ok": False, "provider": "", "model": "", "error": "No AI provider is configured."}
+    ok, error = await test_config(cfg)
+    return {"ok": ok, "provider": cfg.provider, "model": cfg.model, "error": error}
 
 
 @router.post("/test")

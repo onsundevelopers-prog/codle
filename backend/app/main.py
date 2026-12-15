@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 
 from app import store
 from app.config import settings
-from app.routers import ai, analyze, auth, github, schema, status
+from app.routers import ai, analyze, assistant, auth, github, schema, status
 
 logger = logging.getLogger("codle.api")
 
@@ -48,6 +48,11 @@ def _check_production_config() -> list[str]:
         )
     if settings.allow_dev_analyze:
         raise SetupError("CODLE_ALLOW_DEV_ANALYZE must be false in production")
+    if settings.local_mode or settings.local_token:
+        raise SetupError(
+            "CODLE_LOCAL_MODE and CODLE_LOCAL_TOKEN are for the desktop app only "
+            "and must be disabled in production"
+        )
     if not settings.database_url.strip():
         raise SetupError(
             "CODLE_DATABASE_URL must be set in production. SQLite is local-only "
@@ -111,6 +116,7 @@ if configured:
     app.include_router(auth.router, prefix="/api/v1")
     app.include_router(ai.router, prefix="/api/v1")
     app.include_router(analyze.router, prefix="/api/v1")
+    app.include_router(assistant.router, prefix="/api/v1")
     app.include_router(github.router, prefix="/api/v1")
     app.include_router(schema.router, prefix="/api/v1")
     app.include_router(status.router, prefix="/api/v1")

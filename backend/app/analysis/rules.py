@@ -452,8 +452,14 @@ def run_rules(content: str, language: str) -> list[CodeIssue]:
             seen.add(key)
 
             fix_code = None
+            fix_scope = "line"
+            fix_start = None
+            fix_end = None
             if rule.fix_pattern is not None and rule.fix_replacement is not None:
                 fix_code = rule.fix_pattern.sub(rule.fix_replacement, target_text)
+                fix_scope = "fragment"
+                fix_start = col
+                fix_end = col + len(target_text)
             if fix_code is None:
                 fix_code = generate_fix(
                     rule.id,
@@ -491,6 +497,9 @@ def run_rules(content: str, language: str) -> list[CodeIssue]:
                     explanation=rule.explanation,
                     suggested_fix=rule.suggested_fix,
                     fix_code=fix_code,
+                    fix_scope=fix_scope if fix_code is not None else None,
+                    fix_start=fix_start if fix_code is not None else None,
+                    fix_end=fix_end if fix_code is not None else None,
                     learning_insight=rule.learning_insight,
                     rule_id=rule.id,
                 )

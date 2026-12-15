@@ -6,6 +6,10 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_prefix="CODLE_", extra="ignore")
 
     env: str = "development"
+    # Desktop mode: loopback API with a per-run token instead of a web session.
+    # Rejected in production by app.main. The desktop app sets both values.
+    local_mode: bool = False
+    local_token: str = ""
     # Local-only escape hatch for extension development without a session.
     # It is OFF by default and must never be enabled in production.
     allow_dev_analyze: bool = False

@@ -3,6 +3,14 @@
 node_modules/
 out/
 .venv/
+desktop/dist/
+desktop/dist-electron/
+desktop/release/
+desktop/*.log
+desktop/resources/backend/codle-core
+desktop/resources/backend/codle-core.exe
+backend/build/
+backend/dist/
 __pycache__/
 .env
 backend/.env

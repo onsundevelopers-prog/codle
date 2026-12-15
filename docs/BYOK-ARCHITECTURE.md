@@ -10,7 +10,7 @@ Codle uses customer-owned AI keys only. There is no central Codle key for custom
 
 | Client | Storage | Proof |
 | --- | --- | --- |
-| Desktop | Electron `safeStorage`, encrypted blob in the user data folder with mode `0600` | `desktop/electron/main.cjs` |
+| Desktop | Electron `safeStorage`, encrypted blob in the user data folder with mode `0600` | `desktop/electron/core/settings.ts` |
 | CLI | `XAI_API_KEY` in the current shell only | `cli/src/index.ts` |
 | Supabase | No key. Metadata only, if enabled later | `docs/SUPABASE-ARCHITECTURE.md` |
 
