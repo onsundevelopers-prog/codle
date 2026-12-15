@@ -27,7 +27,7 @@ The React UI was also rendered at 1440×1000 in a browser with a test-only `wind
 
 The `Desktop Windows` workflow has a `smoke` job. It installs the NSIS artifact silently on a clean `windows-latest` runner, checks the packaged app and core, starts the core, calls `/health/live` and `/api/v1/analyze`, then uninstalls silently. It checks removal of the install folder, app data, shortcuts, the uninstall registry entry and the startup Run entry. The same test runs locally with `desktop/scripts/smoke-install.ps1` or `npm run smoke:win` after a Windows installer build.
 
-This job has **not run yet** in this VM. It runs on a manual workflow dispatch, a `desktop-v*` tag, or a push to the configured branch when the workflow is enabled.
+This job has **not run yet** in this VM. It runs on a manual workflow dispatch, a `desktop-v*` tag, or a pull request that changes `desktop/`, `backend/` or the workflow file.
 
 ## Acceptance test mapping
 
