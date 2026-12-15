@@ -1,13 +1,18 @@
 import type { HTMLAttributes } from "react";
 import { cn } from "@/lib/utils";
+import { GlassCard, type GlassVariant } from "@/components/ui/glass";
 
-export function Card({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
+type CardProps = HTMLAttributes<HTMLDivElement> & {
+  variant?: GlassVariant;
+  interactive?: boolean;
+};
+
+export function Card({ className, variant, interactive, ...props }: CardProps) {
   return (
-    <div
-      className={cn(
-        "rounded-xl border border-white/[0.12] bg-[#050505] text-neutral-100",
-        className
-      )}
+    <GlassCard
+      variant={variant}
+      interactive={interactive}
+      className={cn("rounded-xl text-neutral-100", className)}
       {...props}
     />
   );

@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { api } from "@/lib/api";
+import { GlassButton, GlassPanel } from "@/components/ui/glass";
+import { ShinyButton } from "@/components/ui/shiny-button";
 
 type Provider = {
   id: string;
@@ -168,10 +170,10 @@ export function AISettingsCard({ token }: { token: string | undefined }) {
     provider === "local" ? "llama3.2" : provider === "gemini" ? "gemini-flash-lite-latest" : "gpt-4o-mini";
 
   return (
-    <section className="mt-6 rounded-xl border border-white/[0.12] bg-[#050505] p-5">
+    <GlassPanel className="mt-6 p-5 sm:p-6">
       <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-start">
         <div>
-          <p className="text-xs font-medium uppercase tracking-wider text-neutral-500">AI providers</p>
+          <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-white/50">AI providers</p>
           <h2 className="mt-1 text-lg font-medium text-white">Bring your own key or use a local model</h2>
           <p className="mt-1 max-w-2xl text-sm leading-relaxed text-neutral-400">
             Scans, diagnostics and safe repairs work without AI. Add your own key, or a local model
@@ -179,7 +181,7 @@ export function AISettingsCard({ token }: { token: string | undefined }) {
             server and never sent back to this page.
           </p>
         </div>
-        <span className="rounded border border-white/[0.12] px-2 py-1 text-[10px] uppercase tracking-wider text-neutral-400">
+        <span className="self-start rounded-full border border-white/[0.12] bg-white/[0.03] px-2.5 py-1 text-[10px] uppercase tracking-wider text-neutral-300">
           {saved ? `${saved.provider} / ${saved.model}` : "No saved provider"}
         </span>
       </div>
@@ -201,7 +203,7 @@ export function AISettingsCard({ token }: { token: string | undefined }) {
             <select
               value={provider}
               onChange={(event) => setProvider(event.target.value)}
-              className="mt-1 h-10 w-full rounded-md border border-white/[0.12] bg-black px-3 text-sm text-white outline-none focus:border-white/40"
+              className="mt-1 h-10 w-full rounded-lg px-3 text-sm outline-none"
             >
               {(available?.providers ?? []).map((item) => (
                 <option key={item.id} value={item.id}>
@@ -222,7 +224,7 @@ export function AISettingsCard({ token }: { token: string | undefined }) {
               onChange={(event) => setModel(event.target.value)}
               list={provider === "local" && local?.reachable ? "codle-local-models" : undefined}
               placeholder={modelPlaceholder}
-              className="mt-1 h-10 w-full rounded-md border border-white/[0.12] bg-black px-3 text-sm text-white outline-none placeholder:text-neutral-600 focus:border-white/40"
+              className="mt-1 h-10 w-full rounded-lg px-3 text-sm outline-none placeholder:text-white/35"
             />
             {provider === "local" && local?.reachable && (
               <datalist id="codle-local-models">
@@ -242,14 +244,14 @@ export function AISettingsCard({ token }: { token: string | undefined }) {
                 value={baseUrl}
                 onChange={(event) => setBaseUrl(event.target.value)}
                 placeholder="http://127.0.0.1:11434/v1"
-                className="mt-1 h-10 w-full rounded-md border border-white/[0.12] bg-black px-3 font-mono text-xs text-neutral-200 outline-none placeholder:text-neutral-600 focus:border-white/40"
+                className="mt-1 h-10 w-full rounded-lg px-3 font-mono text-xs text-neutral-200 outline-none placeholder:text-white/35"
               />
               <span className="mt-1 block text-[11px] text-neutral-600">
                 Loopback only. Start Ollama with <code className="text-neutral-400">ollama serve</code>, then pull a model.
               </span>
             </label>
           ) : (
-            <div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm leading-relaxed text-amber-200">
+            <div className="rounded-lg border border-amber-400/30 bg-amber-400/10 p-3 text-sm leading-relaxed text-amber-100">
               {localHostedReason} Desktop and CLI users can still run Ollama on their own machine.
             </div>
           )
@@ -262,50 +264,41 @@ export function AISettingsCard({ token }: { token: string | undefined }) {
               value={apiKey}
               onChange={(event) => setApiKey(event.target.value)}
               placeholder={saved?.provider === provider && saved.has_key ? "••••••••" : "Paste your key"}
-              className="mt-1 h-10 w-full rounded-md border border-white/[0.12] bg-black px-3 font-mono text-xs text-neutral-200 outline-none placeholder:text-neutral-600 focus:border-white/40"
+              className="mt-1 h-10 w-full rounded-lg px-3 font-mono text-xs text-neutral-200 outline-none placeholder:text-white/35"
             />
           </label>
         )}
 
         {error && (
-          <p role="alert" className="rounded-md border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">
+          <p role="alert" className="glass-alert glass-alert--error p-3 text-sm text-red-300">
             {error}
           </p>
         )}
         {message && (
-          <p className="rounded-md border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-300">
+          <p className="glass-alert glass-alert--success p-3 text-sm text-emerald-300">
             {message}
           </p>
         )}
 
         <div className="flex flex-wrap gap-2">
-          <button
-            type="submit"
-            disabled={!canSubmit}
-            className="inline-flex h-10 items-center justify-center rounded-md bg-white px-4 text-sm font-medium text-black hover:bg-neutral-200 disabled:cursor-not-allowed disabled:opacity-50"
-          >
+          <ShinyButton type="submit" size="sm" disabled={!canSubmit}>
             {busy === "save" ? "Saving…" : "Save provider"}
-          </button>
-          <button
-            type="button"
-            onClick={() => void test()}
-            disabled={!canSubmit}
-            className="inline-flex h-10 items-center justify-center rounded-md border border-white/[0.12] px-4 text-sm text-white hover:bg-white/[0.05] disabled:opacity-50"
-          >
+          </ShinyButton>
+          <GlassButton size="sm" onClick={() => void test()} disabled={!canSubmit}>
             {busy === "test" ? "Testing…" : "Test connection"}
-          </button>
+          </GlassButton>
           {saved && (
-            <button
-              type="button"
+            <GlassButton
+              variant="danger"
+              size="sm"
               onClick={() => void remove()}
               disabled={busy !== null}
-              className="inline-flex h-10 items-center justify-center rounded-md border border-white/[0.12] px-4 text-sm text-neutral-400 hover:bg-white/[0.05] disabled:opacity-50"
             >
               {busy === "remove" ? "Removing…" : "Remove saved provider"}
-            </button>
+            </GlassButton>
           )}
         </div>
       </form>
-    </section>
+    </GlassPanel>
   );
 }

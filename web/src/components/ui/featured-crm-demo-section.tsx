@@ -13,6 +13,8 @@ import {
 
 import { cn } from "@/lib/utils";
 import { Card, CardContent } from "@/components/ui/card";
+import { GlassCard } from "@/components/ui/glass";
+import { ShinyButton } from "@/components/ui/shiny-button";
 
 type FeaturedFinding = {
   title: string;
@@ -73,9 +75,9 @@ function StatCard({
           : "text-white";
 
   return (
-    <Card className="flex min-h-[124px] flex-col justify-between p-4">
+    <Card interactive className="flex min-h-[124px] flex-col justify-between p-4">
       <div className="flex items-center justify-between gap-3">
-        <span className="text-xs font-medium uppercase tracking-wider text-neutral-500">
+        <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-white/50">
           {label}
         </span>
         <span className="text-neutral-600">{icon}</span>
@@ -149,7 +151,7 @@ export function FeaturedCrmDemoSection({
     <section className={cn("mt-8 w-full text-white", className)} aria-label="Workspace overview">
       <header className="flex flex-col justify-between gap-5 border-b border-white/[0.08] pb-6 sm:flex-row sm:items-end">
         <div>
-          <p className="text-xs font-medium uppercase tracking-wider text-neutral-500">
+          <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-white/50">
             Workspace overview
           </p>
           <h2 className="mt-2 max-w-2xl text-balance text-3xl font-medium tracking-tight sm:text-4xl">
@@ -161,22 +163,18 @@ export function FeaturedCrmDemoSection({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex h-9 items-center rounded-md border border-white/[0.12] px-3 text-xs text-neutral-400">
+          <span className="inline-flex h-9 items-center rounded-full border border-white/[0.12] bg-white/[0.03] px-3.5 text-xs text-neutral-300">
             Plan: {plan}
           </span>
-          <button
-            type="button"
-            onClick={onScanAnother}
-            className="inline-flex h-9 items-center gap-2 rounded-md bg-white px-3 text-sm font-medium text-black transition-colors hover:bg-neutral-200"
-          >
+          <ShinyButton size="sm" onClick={onScanAnother}>
             Go to repository scans
             <ArrowUpRight className="size-3.5" />
-          </button>
+          </ShinyButton>
         </div>
       </header>
 
-      <div className="mt-4 grid gap-2 lg:grid-cols-3">
-        <Card className="flex min-h-[360px] flex-col overflow-hidden lg:col-span-2">
+      <div className="mt-4 grid gap-2 xl:grid-cols-3">
+        <Card className="flex min-h-[360px] flex-col overflow-hidden xl:col-span-2">
           <CardContent className="flex flex-1 flex-col p-0">
             <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/[0.08] p-5">
               <div className="min-w-0">
@@ -287,7 +285,7 @@ export function FeaturedCrmDemoSection({
           </CardContent>
         </Card>
 
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-2">
           <StatCard
             icon={<Search className="size-4" />}
             label="Repository scans"
@@ -342,9 +340,11 @@ export function FeaturedCrmDemoSection({
         aria-label="Workspace connections"
       >
         {integrations.map((integration) => (
-          <div
+          <GlassCard
             key={integration.name}
-            className="flex items-start gap-3 rounded-xl border border-white/[0.08] bg-[#050505] p-3"
+            variant="secondary"
+            interactive
+            className="flex items-start gap-3 p-3"
           >
             <span className="grid size-8 flex-none place-items-center rounded-lg border border-white/[0.12] bg-white/[0.03] text-neutral-400">
               {integration.icon}
@@ -368,7 +368,7 @@ export function FeaturedCrmDemoSection({
                 {integration.status}
               </p>
             </div>
-          </div>
+          </GlassCard>
         ))}
       </section>
 

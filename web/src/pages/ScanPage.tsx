@@ -1,28 +1,44 @@
-import { BrandMark } from "@/components/Brand";
 import { Link } from "react-router-dom";
+import { AppShell, MacMenuBar, MacWindow } from "@/components/ui/glass";
 import { readToken } from "@/lib/api";
 
 export function ScanPage() {
   const signedIn = Boolean(readToken());
   return (
-    <div className="relative min-h-screen bg-black text-neutral-100">
-      <div className="pointer-events-none fixed inset-0 binary-field" aria-hidden />
-      <div className="relative z-10 flex min-h-screen flex-col">
-        <header className="mx-auto flex w-full max-w-5xl items-center justify-between px-6 py-5">
-          <Link to="/" aria-label="Codle home">
-            <BrandMark />
-          </Link>
-          <span className="rounded-full border border-white/[0.12] px-3 py-1 text-xs text-neutral-400">
-            Development build
+    <AppShell className="mac-desktop min-h-screen text-neutral-100">
+      <MacMenuBar
+        homeHref="/"
+        items={[
+          { label: "Product", href: "/" },
+          { label: "A real finding", href: "/#finding" },
+          { label: "Plans", href: "/#plans" },
+        ]}
+        right={
+          <span className="mac-menubar-status">
+            <i className={signedIn ? "" : "is-idle"} />
+            {signedIn ? "Session active" : "Signed out"}
           </span>
-        </header>
+        }
+      />
 
-        <main className="flex flex-1 items-center justify-center px-6 py-16">
-          <div className="w-full max-w-xl rounded-xl border border-white/[0.12] bg-[#050505] p-8">
-            <span className="inline-block rounded border border-emerald-500/30 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-emerald-400">
+      <main className="mac-lock-stage">
+        <MacWindow
+          className="mac-doc-window"
+          aria-label="Codle scan"
+          title={
+            <>
+              <strong>Codle</strong>
+              <span className="mac-title-sep">/</span>
+              <span className="mac-title-page">Scan</span>
+            </>
+          }
+          toolbar={<span className="mac-toolbar-chip is-optional">Development build</span>}
+        >
+          <div className="p-7 sm:p-10">
+            <span className="inline-flex items-center rounded-full border border-emerald-300/25 bg-emerald-400/10 px-2.5 py-1 text-[10px] font-medium uppercase tracking-wider text-emerald-200">
               Live data only
             </span>
-            <h1 className="mt-4 text-2xl font-medium tracking-tight text-white">
+            <h1 className="mt-4 text-2xl font-medium tracking-tight text-white sm:text-[28px]">
               Sign in to scan real repositories.
             </h1>
             <p className="mt-3 text-sm leading-relaxed text-neutral-400">
@@ -37,30 +53,27 @@ export function ScanPage() {
                 history.
               </p>
               <p>
-                <span className="text-neutral-200">Still limited:</span> billing and team
-                features. Codle will not pretend those exist.
+                <span className="text-neutral-200">Still limited:</span> billing and team features.
+                Codle will not pretend those exist.
               </p>
             </div>
             <div className="mt-7 flex flex-wrap gap-3">
               {signedIn ? (
                 <Link
                   to="/dashboard"
-                  className="inline-flex h-10 items-center justify-center rounded-md bg-white px-5 text-sm font-medium text-black transition-colors hover:bg-neutral-200"
+                  className="glass-button glass-button--signal glass-button--lg"
                 >
                   Open dashboard
                 </Link>
               ) : (
-                <Link
-                  to="/login"
-                  className="inline-flex h-10 items-center justify-center rounded-md bg-white px-5 text-sm font-medium text-black transition-colors hover:bg-neutral-200"
-                >
+                <Link to="/login" className="glass-button glass-button--signal glass-button--lg">
                   Sign in
                 </Link>
               )}
             </div>
           </div>
-        </main>
-      </div>
-    </div>
+        </MacWindow>
+      </main>
+    </AppShell>
   );
 }

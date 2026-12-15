@@ -1,6 +1,7 @@
 import { useEffect, type ReactNode } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { AppShell, MacMenuBar, MacWindow } from "@/components/ui/glass";
 import { onUnauthorized, readToken } from "@/lib/api";
 import { LandingPage } from "@/pages/LandingPage";
 import { ScanPage } from "@/pages/ScanPage";
@@ -10,20 +11,37 @@ import { DashboardPage } from "@/pages/DashboardPage";
 
 function NotFoundPage() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-black px-6 text-neutral-100">
-      <main className="max-w-md rounded-xl border border-white/[0.12] bg-[#050505] p-8 text-center">
-        <h1 className="text-2xl font-medium text-white">Page not found</h1>
-        <p className="mt-3 text-sm text-neutral-400">
-          That address does not exist in Codle.
-        </p>
-        <a
-          href="/"
-          className="mt-5 inline-flex h-10 items-center justify-center rounded-md bg-white px-4 text-sm font-medium text-black"
+    <AppShell className="mac-desktop min-h-screen text-neutral-100">
+      <MacMenuBar
+        homeHref="/"
+        items={[
+          { label: "Product", href: "/" },
+          { label: "Plans", href: "/#plans" },
+        ]}
+      />
+      <main className="mac-lock-stage">
+        <MacWindow
+          className="mac-notfound-window"
+          title={
+            <>
+              <strong>Codle</strong>
+              <span className="mac-title-sep">/</span>
+              <span className="mac-title-page">Not found</span>
+            </>
+          }
         >
-          Go home
-        </a>
+          <div className="p-8 text-center sm:p-10">
+            <h1 className="text-2xl font-medium text-white">Page not found</h1>
+            <p className="mt-3 text-sm text-neutral-400">
+              That address does not exist in Codle.
+            </p>
+            <a href="/" className="glass-button glass-button--signal glass-button--lg mt-5">
+              Go home
+            </a>
+          </div>
+        </MacWindow>
       </main>
-    </div>
+    </AppShell>
   );
 }
 
