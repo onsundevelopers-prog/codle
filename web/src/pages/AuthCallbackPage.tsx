@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { AppShell, MacMenuBar, MacWindow } from "@/components/ui/glass";
 import { isTokenExpired, saveToken } from "@/lib/api";
 
 export function AuthCallbackPage() {
@@ -45,32 +46,60 @@ export function AuthCallbackPage() {
   }, [navigate]);
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-black px-6 text-neutral-100">
-      <main className="w-full max-w-md rounded-xl border border-white/[0.12] bg-[#050505] p-8">
-        <h1 className="text-xl font-medium text-white">
-          {error ? "Sign-in did not finish" : "Completing sign-in"}
-        </h1>
-        {error ? (
-          <>
-            <p role="alert" className="mt-3 text-sm text-red-300">
-              {error}
-            </p>
-            <Link
-              to="/login"
-              className="mt-5 inline-flex text-sm text-white underline underline-offset-4"
-            >
-              Return to sign-in
-            </Link>
-          </>
-        ) : (
-          <>
-            <p className="mt-3 text-sm text-neutral-400">Opening your workspace…</p>
-            <p className="mt-2 text-xs text-neutral-600" role="status">
-              This takes a moment. Do not close the page.
-            </p>
-          </>
-        )}
+    <AppShell className="mac-desktop min-h-screen text-neutral-100">
+      <MacMenuBar
+        homeHref="/"
+        items={[
+          { label: "Product", href: "/" },
+          { label: "Plans", href: "/#plans" },
+        ]}
+        right={
+          <span className="mac-menubar-status">
+            <i className={error ? "is-idle" : ""} />
+            {error ? "Sign-in issue" : "Signing in"}
+          </span>
+        }
+      />
+
+      <main className="mac-lock-stage">
+        <MacWindow
+          className="mac-auth-window"
+          aria-label="Codle sign-in callback"
+          title={
+            <>
+              <strong>Codle</strong>
+              <span className="mac-title-sep">/</span>
+              <span className="mac-title-page">Session</span>
+            </>
+          }
+        >
+          <div className="p-7 sm:p-8">
+            <h1 className="text-xl font-medium tracking-tight text-white">
+              {error ? "Sign-in did not finish" : "Completing sign-in"}
+            </h1>
+            {error ? (
+              <>
+                <p role="alert" className="mt-3 text-sm text-red-200">
+                  {error}
+                </p>
+                <Link
+                  to="/login"
+                  className="mt-5 inline-flex text-sm text-white underline underline-offset-4"
+                >
+                  Return to sign-in
+                </Link>
+              </>
+            ) : (
+              <>
+                <p className="mt-3 text-sm text-neutral-400">Opening your workspace…</p>
+                <p className="mt-2 text-xs text-white/50" role="status">
+                  This takes a moment. Do not close the page.
+                </p>
+              </>
+            )}
+          </div>
+        </MacWindow>
       </main>
-    </div>
+    </AppShell>
   );
 }

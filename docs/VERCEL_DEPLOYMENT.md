@@ -119,7 +119,7 @@ Anything named `VITE_*` is public. Never put a secret there.
 | `CODLE_GEMINI_MODEL` | `gemini-flash-lite-latest` | Gemini model id. |
 | `CODLE_OPENAI_API_KEY` | empty | Shared OpenAI key. |
 | `CODLE_OPENAI_MODEL` | `gpt-4o-mini` | OpenAI model id. |
-| `CODLE_RATE_LIMIT_REQUESTS_PER_HOUR` | `600` | Analyze requests per IP and per user, one-hour window. |
+| `CODLE_RATE_LIMIT_REQUESTS_PER_HOUR` | `3000` | Analyze requests per IP and per user, one-hour window. Live editor analysis needs room for many small requests. |
 | `CODLE_RATE_LIMIT_AI_PER_HOUR` | `40` | AI-backed requests per IP and per user. When the budget is used, rule analysis still runs. |
 | `CODLE_LOCAL_AI_ENABLED` | `true` locally | Set `false` on Vercel. A function cannot reach a model on the user's computer. |
 | `CODLE_LOCAL_AI_BASE_URL` | `http://127.0.0.1:11434/v1` | Local Ollama endpoint. Local and desktop use only. |

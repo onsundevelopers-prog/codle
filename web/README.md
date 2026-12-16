@@ -1,6 +1,7 @@
 # Codle website
 
-Landing page, GitHub sign-in callback and live dashboard for Codle.
+Landing page, GitHub sign-in and live dashboard for Codle. Production runs at
+<https://codle-snowy.vercel.app>.
 
 ```bash
 cd web
@@ -13,17 +14,22 @@ Open http://localhost:5173. The Vite dev server proxies `/api` to
 
 Routes:
 
-- `/` — product overview and current limits.
+- `/` — product overview, real finding example and plans. Pro is not for sale.
 - `/scan` — sign-in entry point.
-- `/login` — starts GitHub OAuth through the backend.
-- `/auth/callback` — stores the Codle session from the URL fragment in
-  `sessionStorage`.
+- `/login` — GitHub device sign-in. Shows a code, waits for approval, stores
+  the Codle session and opens the dashboard.
+- `/auth/callback` — stores the Codle session from the URL fragment and clears
+  it from the address bar.
 - `/dashboard` — live profile, GitHub status, repository picker, repository
-  scans, findings, SQL schema scans and table search.
+  scans, finding detail (evidence, explanation, impact, fix advice), SQL
+  schema scans, table search and AI provider settings.
 
-The dashboard has no sample scan data. Empty states remain empty. A complete
-GitHub consent callback, private-repository access, live database inspection,
-payments and a hosted deployment were not verified.
+The session token is stored in `localStorage` under `codle.session.v1`. Codle
+renders no user HTML and loads no third-party scripts.
 
-The desktop screenshot is a development renderer populated with sample findings
-and is labeled as such.
+The dashboard has no sample scan data. Empty states remain empty. GitHub
+reconnect uses the device flow first and falls back to the redirect flow.
+
+Limits: billing, teams, live database catalog inspection and private-repository
+access are not offered. See [project status](../docs/PROJECT_STATUS_2026-12-15.md)
+and [Vercel deployment](../docs/VERCEL_DEPLOYMENT.md).

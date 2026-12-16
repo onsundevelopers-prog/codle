@@ -52,8 +52,8 @@
       "properties": {
         "codle.backendUrl": {
           "type": "string",
-          "default": "http://127.0.0.1:8000",
-          "description": "Codle backend API URL"
+          "default": "https://codle-snowy.vercel.app",
+          "description": "Codle backend API URL. Use http://127.0.0.1:8000 only when you run the backend yourself."
         },
         "codle.debounceMs": {
           "type": "number",
@@ -121,6 +121,7 @@
     "vscode:prepublish": "npm run compile",
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
+    "test": "npm run compile && node test/extension-harness.js",
     "lint": "eslint src --ext ts"
   },
   "devDependencies": {

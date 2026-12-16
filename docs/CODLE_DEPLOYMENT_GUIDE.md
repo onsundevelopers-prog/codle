@@ -64,7 +64,7 @@ npm run compile
 | `CODLE_LOCAL_AI_BASE_URL` | No | Local endpoint, default `http://127.0.0.1:11434/v1`. |
 | `CODLE_LOCAL_AI_MODEL` | No | Local model name; first discovered model when empty. |
 | `CODLE_ALLOW_REMOTE_LOCAL_AI` | No | Keep `false`. A remote value is a request-forgery path. |
-| `CODLE_RATE_LIMIT_REQUESTS_PER_HOUR` | No | Default `600`. |
+| `CODLE_RATE_LIMIT_REQUESTS_PER_HOUR` | No | Default `3000`. |
 | `CODLE_RATE_LIMIT_AI_PER_HOUR` | No | Default `40`. |
 | `VITE_API_URL` | No | Public API origin including `/api/v1`. Leave unset on Vercel. |
 

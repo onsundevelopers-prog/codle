@@ -59,7 +59,16 @@ _device_last_poll: dict[str, float] = {}
 
 
 @router.get("/start")
-async def oauth_start(origin: str | None = Query(default=None)) -> dict:
+async def oauth_start(
+    request: Request, origin: str | None = Query(default=None)
+) -> dict:
+    check_device_limits(
+        "oauth-start",
+        client_ip(request),
+        limit=30,
+        window_seconds=600,
+        detail="Too many GitHub sign-in attempts. Wait a few minutes and try again.",
+    )
     # The browser sends the origin it is actually served from. The backend
     # redirects back to that same origin after GitHub, so a preview link that
     # is only valid on one host is not replaced by a different host.

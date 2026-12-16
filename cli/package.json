@@ -1,0 +1,28 @@
+{
+  "name": "codle-cli",
+  "version": "0.1.0",
+  "description": "Codle CLI - local code analysis, findings and safe repairs",
+  "license": "MIT",
+  "type": "commonjs",
+  "bin": {
+    "codle": "dist/index.js"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json --noEmit && node build.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node test/repair-safety.mjs"
+  },
+  "devDependencies": {
+    "@codle/core": "file:../packages/codle-core",
+    "@types/node": "^22.10.0",
+    "esbuild": "^0.24.0",
+    "typescript": "^5.6.3"
+  }
+}

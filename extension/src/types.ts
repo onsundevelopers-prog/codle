@@ -34,6 +34,7 @@ export interface AuthResponse {
     name: string;
     picture?: string;
     plan: string;
+    github_login?: string;
   };
 }
 

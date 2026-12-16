@@ -1,0 +1,219 @@
+/* Download dropdown. Kept under .dl-* names so it does not touch the page CSS. */
+
+.dl-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.dl-trigger {
+  position: relative;
+  z-index: 2;
+}
+
+.dl-chevron {
+  transition: transform 0.18s ease;
+}
+
+.dl-trigger[aria-expanded="true"] .dl-chevron {
+  transform: rotate(180deg);
+}
+
+.dl-panel {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 0;
+  z-index: 60;
+  width: 360px;
+  max-width: calc(100vw - 32px);
+  padding: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 18px;
+  background: rgba(7, 22, 16, 0.97);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 24px 60px -18px rgba(0, 0, 0, 0.85);
+  backdrop-filter: blur(20px) saturate(150%);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  animation: dl-in 0.16s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+@keyframes dl-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.dl-panel--up {
+  top: auto;
+  bottom: calc(100% + 10px);
+  animation-name: dl-in-up;
+}
+
+@keyframes dl-in-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.dl-panel-head {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 2px 8px 8px;
+}
+
+.dl-panel-head strong {
+  color: #f4f7f3;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+.dl-panel-head span {
+  color: #8ca99b;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.dl-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dl-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 8px;
+  border-radius: 11px;
+  color: inherit;
+  text-decoration: none;
+  transition: background-color 0.14s ease;
+}
+
+.dl-item:hover,
+.dl-item:focus-visible {
+  background: rgba(255, 255, 255, 0.07);
+  outline: none;
+}
+
+.dl-item:focus-visible {
+  box-shadow: inset 0 0 0 1px rgba(126, 239, 198, 0.55);
+}
+
+.dl-item-main {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dl-item-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #f2f7f3;
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.25;
+}
+
+.dl-tag {
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(126, 239, 198, 0.14);
+  color: #8ff0cd;
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-style: normal;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.dl-item-hint {
+  overflow: hidden;
+  color: #93ac9f;
+  font-size: 11.5px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dl-item-side {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  color: #a9c0b4;
+}
+
+.dl-size {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.dl-item:hover .dl-item-side,
+.dl-item:focus-visible .dl-item-side {
+  color: #8ff0cd;
+}
+
+.dl-panel-foot {
+  margin: 6px 4px 0;
+  padding: 8px 6px 2px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  color: #8ca99b;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.dl-panel-foot a {
+  color: #cfe6da;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.dl-panel-foot a:hover {
+  color: #fff;
+}
+
+@media (max-width: 560px) {
+  .dl-panel {
+    width: 340px;
+    padding: 10px;
+    border-radius: 16px;
+  }
+
+  .dl-item {
+    padding: 9px 7px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dl-panel {
+    animation: none;
+  }
+
+  .dl-chevron {
+    transition: none;
+  }
+}

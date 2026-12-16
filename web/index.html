@@ -3,14 +3,130 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#08110E" />
+    <meta
+      name="robots"
+      content="index,follow,max-snippet:-1,max-image-preview:large,max-video-preview:-1"
+    />
     <meta
       name="description"
-      content="Codle is a local-first code review and repair tool in development. Scan a project you choose, review evidence-backed findings and precise patches."
+      content="Codle is a rule-backed code review tool for VS Code, the desktop and the web dashboard. Each finding names a rule, a file and a line. A fix is written only after a syntax check."
     />
-    <title>Codle — Local-first code review (development build)</title>
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Codle" />
+    <meta property="og:title" content="Codle — rule-backed code review in VS Code" />
+    <meta
+      property="og:description"
+      content="Rule-backed findings, the rule id at the line, and fixes that are checked before they are written."
+    />
+    <link
+      rel="alternate"
+      type="text/plain"
+      href="/llms.txt"
+      title="Codle machine-readable overview"
+    />
+    <link
+      rel="alternate"
+      type="text/markdown"
+      href="/pricing.md"
+      title="Codle pricing for AI agents"
+    />
+    <title>Codle — rule-backed code review in VS Code</title>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "#organization",
+            "name": "Codle",
+            "description": "Codle makes rule-backed code review and safe repair tools for developers.",
+            "logo": "/logo.svg",
+            "email": "onsundevelopers@gmail.com",
+            "sameAs": [
+              "https://github.com/onsundevelopers-prog",
+              "https://github.com/onsundevelopers-prog/codle"
+            ]
+          },
+          {
+            "@type": "SoftwareApplication",
+            "@id": "#software",
+            "name": "Codle",
+            "applicationCategory": "DeveloperApplication",
+            "operatingSystem": "Windows, macOS, Linux, Web",
+            "description": "Codle is a rule-backed code review tool for VS Code, the desktop and the web dashboard. Each finding names the rule, the file and the line. A fix is written only after a syntax check, and the file is restored if the check fails. The rules work without AI.",
+            "isAccessibleForFree": true,
+            "featureList": [
+              "Rule-backed findings with a rule id, file and line",
+              "Findings in the VS Code Problems panel",
+              "Fixes with a diff, backup, syntax check and rollback",
+              "Refusal of unsafe patches",
+              "Workspace scan",
+              "Desktop app for local project scans",
+              "GitHub sign-in and repository scans in the web dashboard",
+              "SQL migration parsing and table search"
+            ],
+            "screenshot": "/editor.png",
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD",
+              "description": "Free development build. Pro and Team plans are planned and not for sale."
+            },
+            "publisher": { "@id": "#organization" }
+          }
+        ]
+      }
+    </script>
   </head>
   <body>
+    <noscript>
+      <div
+        style="max-width: 760px; margin: 48px auto; padding: 0 24px; font-family: system-ui, -apple-system, Segoe UI, sans-serif; line-height: 1.6; color: #111;"
+      >
+        <p><strong>Codle — rule-backed code review in VS Code, desktop and web</strong></p>
+        <p>
+          Codle is a code review tool for VS Code, the desktop app and the web dashboard. It
+          checks code against explicit rules. Each finding names the rule, the file and the
+          line. A fix is written only after a syntax check, and the file is restored if the
+          check fails.
+        </p>
+        <p>
+          The rules work without AI. AI explanations are optional and use the user's own key,
+          a server key or a local model.
+        </p>
+        <p><strong>What works today</strong></p>
+        <ul>
+          <li>Findings in the Problems panel with a rule id, severity and line.</li>
+          <li>A fix preview with a diff, backup, syntax check and rollback.</li>
+          <li>Unsafe patches are refused.</li>
+          <li>
+            Workspace scan, desktop app, GitHub sign-in, repository scans in the web
+            dashboard and SQL migration parsing.
+          </li>
+        </ul>
+        <p><strong>What is not built</strong></p>
+        <ul>
+          <li>No billing or paid plan. Pro and Team are planned and not for sale.</li>
+          <li>No team rules, team dashboards or shared review history.</li>
+          <li>No call graph, test coverage view or live database catalog inspection.</li>
+        </ul>
+        <p><strong>Plans</strong></p>
+        <p>
+          The development build is free ($0). No card is charged. Pro and Team are planned
+          and not for sale.
+        </p>
+        <p>
+          <a href="/llms.txt">Machine-readable overview</a> ·
+          <a href="/pricing.md">Pricing for AI agents</a> ·
+          <a href="https://github.com/onsundevelopers-prog/codle">Source code and docs</a> ·
+          <a href="mailto:onsundevelopers@gmail.com">Contact</a>
+        </p>
+      </div>
+    </noscript>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { BrandMark } from "@/components/Brand";
+import { AppShell, GlassButton, GlassCard, MacMenuBar, MacWindow } from "@/components/ui/glass";
+import { ShinyButton } from "@/components/ui/shiny-button";
 import { API_URL, readToken, saveToken } from "@/lib/api";
 
 type Device = {
@@ -182,90 +184,135 @@ export function LoginPage() {
       : `https://${device.verification_uri}`);
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center bg-black px-6 text-neutral-100">
-      <div className="pointer-events-none fixed inset-0 binary-field" aria-hidden />
-      <main className="relative w-full max-w-md rounded-xl border border-white/[0.12] bg-[#050505] p-8">
-        <Link to="/" className="inline-flex" aria-label="Codle home">
-          <BrandMark />
-        </Link>
-        <h1 className="mt-8 text-2xl font-medium tracking-tight text-white">Sign in to Codle</h1>
-        <p className="mt-3 text-sm leading-relaxed text-neutral-400">
-          Use GitHub to authorize Codle. Codle stores the GitHub grant on the backend and gives
-          this browser a Codle session. It never puts a GitHub token in the browser.
-        </p>
+    <AppShell className="mac-desktop min-h-screen text-neutral-100">
+      <MacMenuBar
+        homeHref="/"
+        items={[
+          { label: "Product", href: "/" },
+          { label: "A real finding", href: "/#finding" },
+          { label: "Plans", href: "/#plans" },
+        ]}
+        right={
+          <span className="hidden sm:block">
+            <span className="mac-menubar-status">
+              <i className="is-idle" />
+              Not signed in
+            </span>
+          </span>
+        }
+      />
 
-        {statusFailed && (
-          <p className="mt-6 rounded-md border border-amber-500/30 bg-amber-500/[0.06] p-3 text-sm text-amber-200">
-            The Codle API did not answer. Open <code>/api/v1/status</code> on the server to see
-            what is missing.
-          </p>
-        )}
+      <main className="mac-lock-stage">
+        <MacWindow
+          className="mac-auth-window"
+          aria-label="Sign in to Codle"
+          title={
+            <>
+              <strong>Codle</strong>
+              <span className="mac-title-sep">/</span>
+              <span className="mac-title-page">Sign in</span>
+            </>
+          }
+          toolbar={<span className="mac-toolbar-chip is-optional">GitHub sign-in</span>}
+        >
+          <div className="p-7 sm:p-9">
+            <Link to="/" className="inline-flex" aria-label="Codle home">
+              <BrandMark size={24} />
+            </Link>
 
-        {setup && !setup.ready && (
-          <div className="mt-6 rounded-md border border-amber-500/30 bg-amber-500/[0.06] p-4 text-sm text-amber-100">
-            <p className="font-medium">This deployment is not ready for sign-in.</p>
-            {setup.issues.length > 0 && (
-              <ul className="mt-2 list-disc space-y-1 pl-5 text-amber-200">
-                {setup.issues.map((issue) => (
-                  <li key={issue}>{issue}</li>
-                ))}
-              </ul>
+            <h1 className="mt-7 text-[26px] font-medium tracking-tight text-white">
+              Sign in to Codle
+            </h1>
+            <p className="mt-3 text-sm leading-relaxed text-neutral-400">
+              Use GitHub to authorize Codle. Codle stores the GitHub grant on the backend and gives
+              this browser a Codle session. It never puts a GitHub token in the browser.
+            </p>
+
+            {statusFailed && (
+              <p
+                role="alert"
+                className="glass-alert mt-6 border-amber-400/30 bg-amber-400/[0.08] p-3 text-sm text-amber-100"
+              >
+                The Codle API did not answer. Open <code>/api/v1/status</code> on the server to see
+                what is missing.
+              </p>
             )}
-            <p className="mt-2 text-amber-200/80">Fix these on the server, then reload this page.</p>
-          </div>
-        )}
 
-        {device && verifyUrl ? (
-          <div className="mt-7 rounded-md border border-white/[0.12] bg-white/[0.03] p-4">
-            <p className="text-sm text-neutral-300">Open GitHub and enter this code:</p>
-            <p className="mt-2 select-all font-mono text-2xl tracking-[0.2em] text-white">
-              {device.user_code}
-            </p>
-            <a
-              href={verifyUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="mt-3 inline-flex text-sm text-white underline underline-offset-4"
-            >
-              Open GitHub device page
-            </a>
-            <p className="mt-3 text-xs leading-relaxed text-neutral-500">
-              This page waits for the approval. It updates by itself, so do not close it.
-              {device.expires_in ? ` The code expires in about ${Math.max(1, Math.round(device.expires_in / 60))} minutes.` : ""}
-            </p>
-            <button
-              type="button"
-              onClick={() => setDevice(null)}
-              className="mt-4 text-xs text-neutral-400 underline underline-offset-4"
-            >
-              Cancel
-            </button>
-          </div>
-        ) : (
-          <button
-            type="button"
-            onClick={startGithub}
-            disabled={starting || (setup !== null && !setup.ready)}
-            className="mt-7 inline-flex h-11 w-full items-center justify-center rounded-md bg-white px-5 text-sm font-medium text-black transition-colors hover:bg-neutral-200 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {setup && !setup.ready
-              ? "Sign-in unavailable"
-              : starting
-                ? "Opening GitHub…"
-                : "Continue with GitHub"}
-          </button>
-        )}
+            {setup && !setup.ready && (
+              <div className="glass-alert mt-6 border-amber-400/30 bg-amber-400/[0.08] p-4 text-sm text-amber-100">
+                <p className="font-medium">This deployment is not ready for sign-in.</p>
+                {setup.issues.length > 0 && (
+                  <ul className="mt-2 list-disc space-y-1 pl-5 text-amber-200">
+                    {setup.issues.map((issue) => (
+                      <li key={issue}>{issue}</li>
+                    ))}
+                  </ul>
+                )}
+                <p className="mt-2 text-amber-200/80">
+                  Fix these on the server, then reload this page.
+                </p>
+              </div>
+            )}
 
-        {error && (
-          <p role="alert" className="mt-4 rounded-md border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">
-            {error}
-          </p>
-        )}
-        <p className="mt-6 border-t border-white/[0.08] pt-4 text-xs leading-relaxed text-neutral-500">
-          Approval happens on GitHub. Codle never sees your GitHub password and never stores the
-          GitHub token in this browser.
-        </p>
+            {device && verifyUrl ? (
+              <GlassCard variant="secondary" className="mt-7 p-4">
+                <p className="text-sm text-neutral-300">Open GitHub and enter this code:</p>
+                <p className="mt-2 select-all font-mono text-2xl tracking-[0.2em] text-white">
+                  {device.user_code}
+                </p>
+                <a
+                  href={verifyUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="mt-3 inline-flex text-sm text-white underline underline-offset-4"
+                >
+                  Open GitHub device page
+                </a>
+                <p className="mt-3 text-xs leading-relaxed text-white/55">
+                  This page waits for the approval. It updates by itself, so do not close it.
+                  {device.expires_in
+                    ? ` The code expires in about ${Math.max(1, Math.round(device.expires_in / 60))} minutes.`
+                    : ""}
+                </p>
+                <GlassButton
+                  variant="ghost"
+                  size="sm"
+                  className="mt-4"
+                  onClick={() => setDevice(null)}
+                >
+                  Cancel
+                </GlassButton>
+              </GlassCard>
+            ) : (
+              <ShinyButton
+                size="lg"
+                className="mt-7 w-full"
+                onClick={startGithub}
+                disabled={starting || (setup !== null && !setup.ready)}
+              >
+                {setup && !setup.ready
+                  ? "Sign-in unavailable"
+                  : starting
+                    ? "Opening GitHub…"
+                    : "Continue with GitHub"}
+              </ShinyButton>
+            )}
+
+            {error && (
+              <p
+                role="alert"
+                className="glass-alert glass-alert--error mt-4 p-3 text-sm text-red-200"
+              >
+                {error}
+              </p>
+            )}
+            <p className="mt-6 border-t border-white/[0.08] pt-4 text-xs leading-relaxed text-white/50">
+              Approval happens on GitHub. Codle never sees your GitHub password and never stores the
+              GitHub token in this browser.
+            </p>
+          </div>
+        </MacWindow>
       </main>
-    </div>
+    </AppShell>
   );
 }

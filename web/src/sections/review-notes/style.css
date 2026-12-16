@@ -1,0 +1,112 @@
+.review-notes-root { isolation: isolate; }
+
+@scope (.review-notes-root) {
+  * { box-sizing: border-box; }
+
+  :scope {
+    margin: 0;
+    background: var(--c-paper, #f5f7f3);
+    color: var(--c-ink, #0b0f0d);
+    font-family: var(--font-sans, Geist, Arial, sans-serif);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  .testimonial { padding: 52px 32px 78px; min-height: 250px; }
+  .quote-strip { display: grid; max-width: 1200px; margin: 0 auto; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 24px; }
+  .quote-main { min-width: 0; }
+
+  .quote-kicker {
+    margin: 0 0 18px;
+    color: var(--c-muted, #59625b);
+    font-family: var(--font-mono, "Geist Mono", monospace);
+    font-size: 10.5px;
+    font-weight: 500;
+    letter-spacing: 0.13em;
+    line-height: 1.4;
+    text-transform: uppercase;
+  }
+
+  .quotes { display: grid; }
+
+  .quote {
+    grid-area: 1 / 1;
+    max-width: 860px;
+    margin: 0;
+    padding-left: 20px;
+    border-left: 2px solid var(--c-line-strong, #ccd6ce);
+    color: var(--c-ink, #0b0f0d);
+    font-size: 23px;
+    font-weight: 400;
+    line-height: 1.45;
+    letter-spacing: -0.018em;
+    text-wrap: pretty;
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.4s, visibility 0s linear 0.4s;
+  }
+
+  .quote.is-active { opacity: 1; visibility: visible; transition: opacity 0.4s; }
+
+  .attribution { display: flex; align-items: center; gap: 10px; margin-top: 16px; }
+
+  .note-tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 7px;
+    border: 1px solid;
+    border-radius: 5px;
+    font-family: var(--font-mono, "Geist Mono", monospace);
+    font-size: 9px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    line-height: 1;
+    text-transform: uppercase;
+  }
+
+  .note-tag.correctness { border-color: #f0d3cb; background: #fbede9; color: #8e3b28; }
+  .note-tag.performance { border-color: #eddfc1; background: #fbf3e2; color: #7a5313; }
+  .note-tag.clarity { border-color: #cbe7da; background: #e8f5ee; color: #0a5c45; }
+
+  .note-where {
+    color: var(--c-muted, #59625b);
+    font-family: var(--font-mono, "Geist Mono", monospace);
+    font-size: 10.5px;
+    letter-spacing: 0.01em;
+  }
+
+  .dots { display: flex; margin-right: -9px; }
+  .dot { position: relative; width: 24px; height: 28px; padding: 0; border: 0; background: transparent; cursor: pointer; }
+  .dot::before {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 6px;
+    height: 6px;
+    margin: -3px 0 0 -3px;
+    border-radius: 50%;
+    background: var(--c-line, #e3e8e1);
+    transition: background-color 0.2s, transform 0.2s;
+  }
+  .dot:hover::before { background: var(--c-muted-2, #8b948d); }
+  .dot.is-active::before { background: var(--c-signal, #0e7a5a); transform: scale(1.15); }
+  .dot:focus-visible { outline: 2px solid var(--c-signal, #0e7a5a); outline-offset: 2px; border-radius: 6px; }
+
+  @media (max-width: 809px) {
+    .quote { font-size: 18px; }
+    .quote-strip { grid-template-columns: minmax(0, 1fr); }
+  }
+
+  @media (max-width: 640px) {
+    .testimonial { padding: 44px 16px 56px; }
+    .quote { padding-left: 16px; font-size: 18px; }
+    .dots { margin: -6px 0 -6px -16px; }
+    .dot { width: 40px; height: 40px; }
+    .attribution { flex-wrap: wrap; row-gap: 6px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .quote, .dot::before { transition: none; }
+  }
+}

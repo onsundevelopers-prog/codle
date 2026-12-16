@@ -1,0 +1,26 @@
+# Local build output, installed packages and binary installers are not part of the deployment.
+backend/.venv
+backend/build
+backend/dist
+desktop
+packages
+extension
+cli
+deck
+docs
+audit
+samples
+supabase
+web/node_modules
+web/dist
+web/public/downloads
+**/node_modules
+**/__pycache__
+.vercel
+.env*
+/*.png
+/*.jpg
+/*.pdf
+/*.pptx
+/*.log
+/*.tgz

@@ -1,4 +1,5 @@
 from enum import Enum
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -35,6 +36,12 @@ class CodeIssue(BaseModel):
     layman: str | None = None
     suggested_fix: str | None = None
     fix_code: str | None = None
+    # A line fix replaces the whole line. A fragment fix replaces only
+    # [fix_start, fix_end) inside the line, so CSS/JSX fragments cannot wipe
+    # the surrounding code.
+    fix_scope: Literal["line", "fragment"] | None = None
+    fix_start: int | None = Field(default=None, ge=0)
+    fix_end: int | None = Field(default=None, ge=0)
     learning_insight: str | None = None
     best_action: str | None = None
     action_steps: list[str] | None = None
@@ -44,6 +51,38 @@ class CodeIssue(BaseModel):
 class AnalyzeResponse(BaseModel):
     issues: list[CodeIssue]
     analyzed_at: str
+
+
+class AssistantDiagnostic(BaseModel):
+    line: int = Field(ge=1)
+    severity: str = Field(default="warning", max_length=40)
+    title: str = Field(default="", max_length=300)
+    message: str = Field(default="", max_length=2000)
+
+
+class AssistantRequest(BaseModel):
+    task: Literal["explain", "fix", "refactor", "generate", "architecture"]
+    file_path: str = Field(max_length=500)
+    language: str = Field(max_length=40)
+    content: str = Field(max_length=200_000)
+    project_root: str = Field(max_length=500)
+    instruction: str = Field(default="", max_length=4000)
+    selection: str = Field(default="", max_length=20_000)
+    diagnostics: list[AssistantDiagnostic] = Field(default_factory=list, max_length=20)
+    project_summary: str = Field(default="", max_length=4000)
+
+
+class AssistantChange(BaseModel):
+    path: str
+    content: str
+    summary: str = ""
+
+
+class AssistantResponse(BaseModel):
+    answer: str
+    changes: list[AssistantChange] = Field(default_factory=list)
+    provider: str
+    model: str
 
 
 class VerifyRequest(BaseModel):

@@ -1,0 +1,7 @@
+node_modules/
+dist-renderer/
+release/
+electron/main.bundle.cjs
+release-*/
+*.png
+*.log

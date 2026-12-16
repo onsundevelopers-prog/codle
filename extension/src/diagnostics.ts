@@ -4,40 +4,38 @@ import { CodeIssue, Severity, StoredIssue } from "./types";
 
 // Grammarly-style solid underlines, one color per severity.
 // "vibe" (AI-generated design cliches) gets an ANIMATED rainbow underline:
-// decorations can't run CSS animations, so we cycle gradient phases on a timer.
-const STATIC_UNDERLINE_CSS: Record<Exclude<Severity, "vibe">, string> = {
-  critical: "none; border-bottom: 2px solid #FF4D4F; padding-bottom: 1px;",
-  warning: "none; border-bottom: 2px solid #FA8C16; padding-bottom: 1px;",
-  suggestion: "none; border-bottom: 2px solid #E8B500; padding-bottom: 1px;",
-  opportunity: "none; border-bottom: 2px solid #52C41A; padding-bottom: 1px;",
+// decorations can't run CSS animations, so we cycle the border color on a timer.
+const SEVERITY_COLORS: Record<Exclude<Severity, "vibe">, string> = {
+  critical: "#FF4D4F",
+  warning: "#FA8C16",
+  suggestion: "#E8B500",
+  opportunity: "#52C41A",
 };
 
 const RAINBOW_COLORS = ["#ef4444", "#f59e0b", "#eab308", "#10b981", "#3b82f6", "#8b5cf6"];
 const RAINBOW_TICK_MS = 160;
 
-function rainbowCss(phase: number): string {
-  const rotated = RAINBOW_COLORS.map(
-    (_, i) => RAINBOW_COLORS[(i + phase) % RAINBOW_COLORS.length]
-  );
-  return (
-    "none; border-bottom: 2px solid transparent; padding-bottom: 1px; " +
-    `border-image: linear-gradient(90deg, ${rotated.join(", ")}) 1;`
-  );
-}
-
-// Gray shimmer shown under code while an analysis request is in flight —
-// animated the same way as the rainbow: gradient phases cycled on a timer.
+// Gray shimmer shown under code while an analysis request is in flight.
 const SHIMMER_COLORS = ["#3f3f46", "#52525b", "#71717a", "#a1a1aa", "#71717a", "#52525b"];
 const SHIMMER_TICK_MS = 110;
 
-function shimmerCss(phase: number): string {
-  const rotated = SHIMMER_COLORS.map(
-    (_, i) => SHIMMER_COLORS[(i + phase) % SHIMMER_COLORS.length]
-  );
-  return (
-    "none; border-bottom: 2px solid transparent; padding-bottom: 1px; " +
-    `border-image: linear-gradient(90deg, ${rotated.join(", ")}) 1;`
-  );
+/**
+ * Draw a solid bottom line, like a grammar checker.
+ *
+ * VS Code decoration types accept CSS border properties, and
+ * borderWidth "0 0 2px 0" keeps only the bottom edge. The older build put a
+ * full CSS declaration list into `textDecoration`, which VS Code does not
+ * render as a border. This form is native and visible in every theme.
+ */
+function underlineOptions(color: string): vscode.DecorationRenderOptions {
+  return {
+    borderWidth: "0 0 2px 0",
+    borderStyle: "solid",
+    borderColor: color,
+    rangeBehavior: vscode.DecorationRangeBehavior.ClosedClosed,
+    overviewRulerColor: color,
+    overviewRulerLane: vscode.OverviewRulerLane.Right,
+  };
 }
 
 const STATIC_SEVERITIES: Exclude<Severity, "vibe">[] = [
@@ -69,28 +67,22 @@ export class DiagnosticsManager {
   // Lines where the user accepted a fix — final. AI must not re-flag them,
   // otherwise Codle keeps rewriting its own output in a loop.
   private readonly settledLines = new Map<string, Set<number>>();
+  // A newer analysis must win over an older response that arrives late.
+  private readonly analysisGeneration = new Map<string, number>();
 
   constructor(private readonly api: CodleApi) {
     this.diagnosticsCollection = vscode.languages.createDiagnosticCollection("codle");
     this.staticTypes = {} as Record<Exclude<Severity, "vibe">, vscode.TextEditorDecorationType>;
     for (const severity of STATIC_SEVERITIES) {
-      this.staticTypes[severity] = vscode.window.createTextEditorDecorationType({
-        // "none;" cancels the default styling, then we draw a clean underline
-        textDecoration: STATIC_UNDERLINE_CSS[severity],
-        rangeBehavior: vscode.DecorationRangeBehavior.ClosedClosed,
-      });
+      this.staticTypes[severity] = vscode.window.createTextEditorDecorationType(
+        underlineOptions(SEVERITY_COLORS[severity])
+      );
     }
-    this.vibePhaseTypes = RAINBOW_COLORS.map((_, phase) =>
-      vscode.window.createTextEditorDecorationType({
-        textDecoration: rainbowCss(phase),
-        rangeBehavior: vscode.DecorationRangeBehavior.ClosedClosed,
-      })
+    this.vibePhaseTypes = RAINBOW_COLORS.map((color) =>
+      vscode.window.createTextEditorDecorationType(underlineOptions(color))
     );
-    this.shimmerPhaseTypes = SHIMMER_COLORS.map((_, phase) =>
-      vscode.window.createTextEditorDecorationType({
-        textDecoration: shimmerCss(phase),
-        rangeBehavior: vscode.DecorationRangeBehavior.ClosedClosed,
-      })
+    this.shimmerPhaseTypes = SHIMMER_COLORS.map((color) =>
+      vscode.window.createTextEditorDecorationType(underlineOptions(color))
     );
   }
 
@@ -311,6 +303,9 @@ export class DiagnosticsManager {
     }
 
     const workspaceFolder = vscode.workspace.getWorkspaceFolder(document.uri);
+    const uriStr = document.uri.toString();
+    const generation = (this.analysisGeneration.get(uriStr) ?? 0) + 1;
+    this.analysisGeneration.set(uriStr, generation);
     // Backend expects 1-based line numbers
     const focusLines = focusLinesZeroBased
       ?.filter((l) => l >= 0 && l < document.lineCount)
@@ -323,7 +318,11 @@ export class DiagnosticsManager {
       focusLines
     );
 
-    const uriStr = document.uri.toString();
+    // Typing started another analysis while this request was in flight. Keep
+    // the newer one's state instead of painting stale ranges under new text.
+    if (this.analysisGeneration.get(uriStr) !== generation) {
+      return this.getIssuesForDocument(document.uri).length;
+    }
 
     // Drop stale issues for this document
     for (const [id, issue] of this.issueStore) {
@@ -358,11 +357,19 @@ export class DiagnosticsManager {
       } else {
         const lineLength = document.lineAt(line).text.length;
         const col = Math.min(Math.max(0, issue.column), lineLength);
-        const endCol = Math.min(
+        let endCol = Math.min(
           issue.end_column ?? lineLength,
           document.lineAt(endLine).text.length
         );
-        range = new vscode.Range(line, col, endLine, Math.max(endCol, col + 1));
+        if (endCol <= col) {
+          endCol = Math.min(lineLength, col + 1);
+        }
+        // An empty line has no visible text. Extend by one column so the
+        // underline and the Problems entry still point at the line.
+        if (endCol <= col) {
+          endCol = col + 1;
+        }
+        range = new vscode.Range(line, col, endLine, endCol);
       }
 
       const stored: StoredIssue = {
@@ -464,6 +471,8 @@ export class DiagnosticsManager {
   }
 
   clearDocument(uri: vscode.Uri): void {
+    // Invalidate an in-flight response for this document too.
+    this.analysisGeneration.delete(uri.toString());
     for (const [id, issue] of this.issueStore) {
       if (issue.documentUri === uri.toString()) {
         this.issueStore.delete(id);

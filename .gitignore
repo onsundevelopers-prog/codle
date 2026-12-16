@@ -7,3 +7,8 @@ __pycache__/
 .env
 backend/.env
 *.vsix
+.vercel
+.env*
+
+# Local installer binaries for the download links (served from Vercel Blob).
+web/public/downloads/

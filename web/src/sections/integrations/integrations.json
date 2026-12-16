@@ -1,0 +1,41 @@
+[
+  {
+    "reverse": false,
+    "items": [
+      { "name": "Review my last change", "href": "#review", "glyph": "›" },
+      { "name": "Why does this test fail?", "href": "#explain", "glyph": "?" },
+      { "name": "Explain this function", "href": "#codebase", "glyph": "{ }" },
+      { "name": "Find every caller", "href": "#codebase", "glyph": "⤳" },
+      { "name": "Is this race real?", "href": "#review", "glyph": "!" },
+      { "name": "Suggest a safer fix", "href": "#examples", "glyph": "+" },
+      { "name": "What did this PR change?", "href": "#review", "glyph": "Δ" },
+      { "name": "Summarize this module", "href": "#codebase", "glyph": "§" }
+    ]
+  },
+  {
+    "reverse": true,
+    "items": [
+      { "name": "Where is this type used?", "href": "#codebase", "glyph": "T" },
+      { "name": "Name this better", "href": "#examples", "glyph": "Aa" },
+      { "name": "Can this be simpler?", "href": "#examples", "glyph": "−" },
+      { "name": "What breaks if I merge?", "href": "#review", "glyph": "⇥" },
+      { "name": "Show the test that covers this", "href": "#examples", "glyph": "✓" },
+      { "name": "Is this query in a loop?", "href": "#review", "glyph": "↻" },
+      { "name": "Explain this error", "href": "#explain", "glyph": "✕" },
+      { "name": "What would you change?", "href": "#examples", "glyph": "→" }
+    ]
+  },
+  {
+    "reverse": false,
+    "items": [
+      { "name": "Read this diff", "href": "#review", "glyph": "≡" },
+      { "name": "Trace this value", "href": "#codebase", "glyph": "⋯" },
+      { "name": "Is this null safe?", "href": "#review", "glyph": "∅" },
+      { "name": "Does this handle failure?", "href": "#review", "glyph": "!?" },
+      { "name": "Which tests touch this?", "href": "#examples", "glyph": "✓" },
+      { "name": "Explain this signature", "href": "#explain", "glyph": "ƒ" },
+      { "name": "What is this type?", "href": "#codebase", "glyph": "T" },
+      { "name": "Where does this run?", "href": "#workflow", "glyph": "⌖" }
+    ]
+  }
+]

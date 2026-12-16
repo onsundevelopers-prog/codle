@@ -15,6 +15,12 @@ import tempfile
 os.environ.setdefault("CODLE_DB_PATH", os.path.join(tempfile.mkdtemp(), "codle.db"))
 os.environ.setdefault("CODLE_ENV", "development")
 os.environ.setdefault("CODLE_SECRET_KEY", "test-secret-for-codle-not-production")
+# The redirect contract below expects the local default origin. Clear ambient
+# deployment values so the test means the same thing on a configured machine.
+os.environ.setdefault("CODLE_WEB_URL", "http://localhost:5173")
+os.environ.setdefault(
+    "CODLE_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"
+)
 
 from fastapi.testclient import TestClient
 
@@ -133,6 +139,12 @@ assert result["finding_count"] > 0, result
 assert result["ref"], result
 assert result["findings"], result
 assert all(f["file_path"] and f["line"] >= 1 for f in result["findings"])
+# Every saved finding keeps the evidence line and the plain-English context,
+# so the scan detail shows the same information as the live analysis.
+with_evidence = [f for f in result["findings"] if f.get("evidence")]
+with_explanation = [f for f in result["findings"] if f.get("explanation")]
+assert with_evidence, result["findings"][0]
+assert with_explanation, result["findings"][0]
 print(
     "PASS real repository scan:",
     result["file_count"],
