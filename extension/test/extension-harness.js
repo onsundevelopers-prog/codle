@@ -1,9 +1,11 @@
 /*
- * Runs the extension's real sign-in and underline logic with a small VS Code
- * stub. It proves three things without an editor:
- *   1. a GitHub device code becomes a saved Codle session;
- *   2. an API issue becomes a Problems entry;
- *   3. the underline decoration draws a real bottom border.
+ * Runs the extension's real local-engine client and underline logic with a
+ * small VS Code stub and a loopback HTTP stand-in for the desktop engine. It
+ * proves four things without an editor:
+ *   1. an API issue becomes a Problems entry;
+ *   2. the underline decoration draws a real bottom border;
+ *   3. the API reads desktop-engine.json and sends its token;
+ *   4. a restarted engine (new token) is picked up after one 401.
  *
  * It does not replace a VS Code extension-host test. It catches the wiring
  * mistakes that left the editor with no underlines.
@@ -212,72 +214,100 @@ async function testUnderlines() {
 }
 
 // ---------------------------------------------------------------------------
-// Test 2: GitHub device flow becomes a saved Codle session
+// Test 2: the API finds the desktop engine file and sends its token
 // ---------------------------------------------------------------------------
-async function testDeviceLogin() {
-  const { CodleApi } = require(path.join(__dirname, "..", "out", "api.js"));
-  const { AuthManager } = require(path.join(__dirname, "..", "out", "auth.js"));
-  const secrets = new Map();
-  const secretStorage = {
-    get: async (key) => secrets.get(key),
-    store: async (key, value) => {
-      secrets.set(key, value);
-    },
-    delete: async (key) => {
-      secrets.delete(key);
-    },
-  };
+async function testLocalEngine() {
+  const fs = require("node:fs");
+  const os = require("node:os");
+  const http = require("node:http");
+  const { CodleApi, CodleApiError } = require(path.join(__dirname, "..", "out", "api.js"));
 
-  const realFetch = global.fetch;
-  const realSetTimeout = global.setTimeout;
-  global.setTimeout = (fn, _ms, ...args) => realSetTimeout(fn, 0, ...args);
-  global.fetch = async (url) => {
-    if (String(url).includes("/github/device/start")) {
-      return new Response(
-        JSON.stringify({
-          device_code: "device-123",
-          user_code: "AB12-CD34",
-          verification_uri: "https://github.com/login/device",
-          expires_in: 900,
-          interval: 5,
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } }
-      );
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "codle-engine-test-"));
+  const previousConfigDir = process.env.CODLE_CONFIG_DIR;
+  process.env.CODLE_CONFIG_DIR = tempDir;
+
+  let expectedToken = "a".repeat(64);
+  const seen = [];
+  const server = http.createServer((req, res) => {
+    seen.push({ url: req.url, method: req.method, auth: req.headers.authorization });
+    if (req.url === "/health/live") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ status: "ok" }));
+      return;
     }
-    if (String(url).includes("/github/device/poll")) {
-      return new Response(
-        JSON.stringify({
-          status: "ok",
-          access_token: "session-token",
-          token_type: "bearer",
-          user: { id: "github:42", email: "dev@example.com", name: "Dev", plan: "free" },
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } }
-      );
+    if (req.headers.authorization !== `Bearer ${expectedToken}`) {
+      res.writeHead(401, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ detail: "Invalid token" }));
+      return;
     }
-    throw new Error(`unexpected URL ${url}`);
-  };
+    if (req.method === "POST" && req.url === "/api/v1/analyze") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          issues: [{ id: "local-1", line: 2, rule_id: "hardcoded-secret" }],
+          analyzed_at: new Date().toISOString(),
+        })
+      );
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const port = server.address().port;
+  const engineFile = path.join(tempDir, "desktop-engine.json");
+  const writeEngine = (token) =>
+    fs.writeFileSync(
+      engineFile,
+      JSON.stringify({ url: `http://127.0.0.1:${port}`, token, pid: 4242 })
+    );
 
   try {
-    const api = new CodleApi(async () => secrets.get("codle.accessToken"));
-    const auth = new AuthManager(secretStorage, api);
-    const ok = await auth.login();
-    assert.strictEqual(ok, true, "device approval must complete sign-in");
-    assert.strictEqual(secrets.get("codle.accessToken"), "session-token");
-    assert.deepStrictEqual(JSON.parse(secrets.get("codle.user")).name, "Dev");
-    assert.strictEqual(await auth.isAuthenticated(), true);
-    await auth.clearSession();
-    assert.strictEqual(await auth.isAuthenticated(), false);
+    const api = new CodleApi();
+
+    // No engine file yet: say to start the desktop app. Do not call a hosted API.
+    await assert.rejects(
+      () => api.analyze("/tmp/demo.py", "python", "x"),
+      (error) => {
+        assert.ok(error instanceof CodleApiError, "expected CodleApiError");
+        assert.strictEqual(error.status, 0);
+        assert.match(error.message, /Start the Codle desktop app/);
+        return true;
+      }
+    );
+    assert.strictEqual(await api.isAvailable(), false, "no engine file means unavailable");
+
+    writeEngine(expectedToken);
+    assert.strictEqual(await api.isAvailable(), true, "engine health must answer");
+    const response = await api.analyze("/tmp/demo.py", "python", "x");
+    assert.strictEqual(response.issues.length, 1);
+    assert.strictEqual(seen.at(-1).auth, `Bearer ${expectedToken}`, "bearer token sent");
+    assert.ok(
+      seen.every((item) => item.url.startsWith("/api/") || item.url === "/health/live"),
+      "requests go to the loopback engine only"
+    );
+
+    // Engine restarted with a new token: one 401, then re-read and retry.
+    expectedToken = "b".repeat(64);
+    writeEngine(expectedToken);
+    const retried = await api.analyze("/tmp/demo.py", "python", "x");
+    assert.strictEqual(retried.issues.length, 1, "retry after token rotation succeeds");
+    assert.strictEqual(seen.at(-1).auth, `Bearer ${expectedToken}`);
   } finally {
-    global.fetch = realFetch;
-    global.setTimeout = realSetTimeout;
+    server.close();
+    if (previousConfigDir === undefined) {
+      delete process.env.CODLE_CONFIG_DIR;
+    } else {
+      process.env.CODLE_CONFIG_DIR = previousConfigDir;
+    }
+    fs.rmSync(tempDir, { recursive: true, force: true });
   }
-  console.log("PASS: GitHub device flow stores and clears a Codle session");
+  console.log("PASS: local engine discovery, bearer token and token-rotation retry work");
 }
 
 (async () => {
   await testUnderlines();
-  await testDeviceLogin();
+  await testLocalEngine();
   console.log("ALL EXTENSION HARNESS TESTS PASSED");
 })().catch((error) => {
   console.error(error);

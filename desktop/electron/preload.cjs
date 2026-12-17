@@ -3,9 +3,12 @@ const { contextBridge, ipcRenderer } = require("electron");
 const invoke = (channel, ...args) => ipcRenderer.invoke(channel, ...args);
 
 contextBridge.exposeInMainWorld("codle", {
+  platform: process.platform,
   appInfo: () => invoke("app:info"),
-  chooseProject: () => invoke("project:choose"),
-  scan: (root) => invoke("scan:start", { root }),
+  chooseFile: () => invoke("file:choose"),
+  chooseFolder: () => invoke("folder:choose"),
+  scanFile: (filePath) => invoke("file:scan", { filePath }),
+  scanFolder: (root) => invoke("project:scan", { root }),
   cancelScan: () => invoke("scan:cancel"),
   onScanProgress: (callback) => {
     const listener = (_event, progress) => callback(progress);
@@ -13,9 +16,13 @@ contextBridge.exposeInMainWorld("codle", {
     return () => ipcRenderer.removeListener("scan:progress", listener);
   },
   previewRepair: (root, finding) => invoke("repair:preview", { root, finding }),
+  confirmApply: (info) => invoke("repair:confirm", info || {}),
   applyRepair: (root, finding, expectedOriginalHash) =>
     invoke("repair:apply", { root, finding, expectedOriginalHash }),
   extensions: () => invoke("extensions:scan"),
+  editors: () => invoke("editors:list"),
+  openInEditor: (filePath, line, column, editor) =>
+    invoke("editor:open", { filePath, line, column, editor }),
   getSettings: () => invoke("settings:get"),
   saveSettings: (config) => invoke("settings:set", { config }),
   secretStatus: () => invoke("secrets:status"),
@@ -23,7 +30,7 @@ contextBridge.exposeInMainWorld("codle", {
   clearKey: () => invoke("secrets:clear"),
   testKey: () => invoke("secrets:test"),
   explain: (finding) => invoke("ai:explain", { finding }),
-  backendHealth: () => invoke("backend:health"),
+  engineHealth: () => invoke("engine:health"),
   githubStatus: () => invoke("github:status"),
   githubLogin: () => invoke("github:login"),
   githubCancel: () => invoke("github:cancel"),
@@ -34,4 +41,7 @@ contextBridge.exposeInMainWorld("codle", {
     return () => ipcRenderer.removeListener("github:pending", listener);
   },
   openExternal: (url) => invoke("open:external", { url }),
+  minimizeWindow: () => invoke("window:minimize"),
+  toggleMaximizeWindow: () => invoke("window:toggleMaximize"),
+  closeWindow: () => invoke("window:close"),
 });

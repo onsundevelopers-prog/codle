@@ -1,13 +1,16 @@
 {
   "name": "codle",
   "displayName": "Codle",
-  "description": "Grammarly for Software Engineering — real-time AI code quality",
+  "description": "Codle for VS Code — underlines code problems found by the Codle desktop app",
   "version": "0.1.0",
   "publisher": "codle",
   "engines": {
     "vscode": "^1.85.0"
   },
-  "categories": ["Linters", "Other"],
+  "categories": [
+    "Linters",
+    "Other"
+  ],
   "activationEvents": [
     "onStartupFinished"
   ],
@@ -15,12 +18,8 @@
   "contributes": {
     "commands": [
       {
-        "command": "codle.login",
-        "title": "Codle: Connect GitHub"
-      },
-      {
-        "command": "codle.logout",
-        "title": "Codle: Sign out"
+        "command": "codle.connect",
+        "title": "Codle: Connect to Desktop App"
       },
       {
         "command": "codle.analyzeFile",
@@ -50,11 +49,6 @@
     "configuration": {
       "title": "Codle",
       "properties": {
-        "codle.backendUrl": {
-          "type": "string",
-          "default": "https://codle-snowy.vercel.app",
-          "description": "Codle backend API URL. Use http://127.0.0.1:8000 only when you run the backend yourself."
-        },
         "codle.debounceMs": {
           "type": "number",
           "default": 400,
@@ -122,11 +116,13 @@
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
     "test": "npm run compile && node test/extension-harness.js",
+    "test:host": "npm run compile && node test/run-host.js",
     "lint": "eslint src --ext ts"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
     "@types/vscode": "^1.85.0",
+    "@vscode/test-electron": "^4.0.0",
     "typescript": "^5.3.0"
   }
 }

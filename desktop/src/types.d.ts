@@ -1,6 +1,7 @@
 import type {
   AppConfig,
   ExtensionInfo,
+  FileScanResult,
   RepairPreview,
   RepairResult,
   ScanFinding,
@@ -60,15 +61,37 @@ export interface GithubLoginResult {
   user?: GithubUser | null;
 }
 
+export interface EditorApp {
+  id: string;
+  name: string;
+}
+
+export interface OpenInEditorResult {
+  ok: boolean;
+  editor: string;
+}
+
+export interface ConfirmApplyInfo {
+  title?: string;
+  message?: string;
+  detail?: string;
+}
+
 export interface CodleApi {
+  readonly platform: string;
   appInfo(): Promise<AppInfo>;
-  chooseProject(): Promise<string | null>;
-  scan(root: string): Promise<ScanResult>;
+  chooseFile(): Promise<string | null>;
+  chooseFolder(): Promise<string | null>;
+  scanFile(filePath: string): Promise<FileScanResult>;
+  scanFolder(root: string): Promise<ScanResult>;
   cancelScan(): Promise<boolean>;
   onScanProgress(callback: (progress: ScanProgress) => void): () => void;
   previewRepair(root: string, finding: ScanFinding): Promise<RepairPreview>;
+  confirmApply(info: ConfirmApplyInfo): Promise<boolean>;
   applyRepair(root: string, finding: ScanFinding, expectedOriginalHash: string): Promise<RepairResult>;
   extensions(): Promise<ExtensionInfo[]>;
+  editors(): Promise<EditorApp[]>;
+  openInEditor(filePath: string, line: number, column: number, editor: string): Promise<OpenInEditorResult>;
   getSettings(): Promise<AppConfig>;
   saveSettings(config: AppConfig): Promise<AppConfig>;
   secretStatus(): Promise<SecretStatus>;
@@ -76,13 +99,16 @@ export interface CodleApi {
   clearKey(): Promise<{ ok: boolean }>;
   testKey(): Promise<KeyTestResult>;
   explain(finding: ScanFinding): Promise<ExplainResult>;
-  backendHealth(): Promise<boolean>;
+  engineHealth(): Promise<boolean>;
   githubStatus(): Promise<GithubStatus>;
   githubLogin(): Promise<GithubLoginResult>;
   githubCancel(): Promise<boolean>;
   githubLogout(): Promise<{ signedIn: boolean }>;
   onGithubPending(callback: (info: GithubPending) => void): () => void;
   openExternal(url: string): Promise<boolean>;
+  minimizeWindow(): Promise<boolean>;
+  toggleMaximizeWindow(): Promise<boolean>;
+  closeWindow(): Promise<boolean>;
 }
 
 declare global {

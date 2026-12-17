@@ -25,18 +25,6 @@ export interface AnalyzeResponse {
   analyzed_at: string;
 }
 
-export interface AuthResponse {
-  access_token: string;
-  token_type: string;
-  user: {
-    id: string;
-    email: string;
-    name: string;
-    picture?: string;
-    plan: string;
-    github_login?: string;
-  };
-}
 
 export interface StoredIssue extends CodeIssue {
   filePath: string;

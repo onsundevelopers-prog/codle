@@ -5,3 +5,12 @@ electron/main.bundle.cjs
 release-*/
 *.png
 *.log
+
+# App icons and the in-app logo are source assets.
+!build/icon.png
+!electron/icon.png
+!src/assets/app-icon.png
+
+# The packaged local engine binary is built by the signed-desktop workflow.
+resources/core/*
+!resources/core/README.md

@@ -1,10 +1,12 @@
 # VS Code extension roadmap
 
-Status: **editor integrations compiled; runtime and GitHub account flow not built.**
+Status: **editor integration compiled and tested in a real VS Code extension host on Linux (headless); Windows, macOS and Cursor not tested.**
 
 ## Available now
 
-The VS Code extension publishes real findings to the Problems panel, provides Quick Fix code actions, hover repair previews, safe apply and a `Codle: Scan Workspace` command. The workspace command scans up to the configured file limit and reports real file and issue counts. The extension compiles, but no VS Code extension host is installed here, so the UI behavior was not observed.
+The VS Code extension publishes real findings to the Problems panel, provides Quick Fix code actions, hover repair previews, safe apply and a `Codle: Scan Workspace` command. The workspace command scans up to the configured file limit and reports real file and issue counts. The extension compiles, and a real VS Code 1.151.0 extension host test on Linux (headless) confirmed live diagnostics, hover cards, a Quick Fix, workspace scan, edit re-analysis and reconnect after a desktop restart. Windows, macOS and Cursor were not tested from an extension host.
+
+The extension talks only to the Codle desktop app's local engine. It reads `desktop-engine.json` from the Codle config folder, sends the per-run bearer token, and retries once after a restart. It has no hosted API client and no GitHub sign-in. The desktop app's Tour also has **Open in VS Code** and **Open in Cursor** buttons that open the selected finding at its line and column.
 
 The desktop and CLI inspect local VS Code-compatible extension folders:
 

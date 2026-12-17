@@ -51,6 +51,20 @@ export interface ScanProgress {
   findings: number;
 }
 
+export interface FileScanDetails {
+  path: string;
+  name: string;
+  directory: string;
+  language: string;
+  size: number;
+  lines: number;
+}
+
+export interface FileScanResult extends ScanResult {
+  file: FileScanDetails;
+  source: string;
+}
+
 export type RepairStrategy = "line" | "span";
 
 export interface RepairPreview {

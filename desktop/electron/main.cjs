@@ -1,22 +1,38 @@
-const { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } = require("electron");
+const { app, BrowserWindow, Menu, dialog, ipcMain, safeStorage, shell } = require("electron");
+const { spawn, execFile } = require("node:child_process");
+const crypto = require("node:crypto");
+const fsSync = require("node:fs");
 const fs = require("node:fs/promises");
+const net = require("node:net");
+const os = require("node:os");
 const path = require("node:path");
 
 const {
   applyRepair,
-  backendHealth,
+  configDir,
   discoverExtensions,
   previewRepair,
   readConfig,
+  scanFile,
   scanProject,
   testXaiKey,
   writeConfig,
   xaiChat,
 } = require("@codle/core");
 
+const APP_NAME = "Codle";
+const WINDOW_BG = "#04100b";
+const SOURCE_EXTENSIONS = ["py", "js", "jsx", "ts", "tsx", "css", "scss", "less", "html", "htm", "json"];
+
+app.setName(APP_NAME);
+
 let mainWindow = null;
 let scanAbort = null;
 let githubCancel = false;
+// Local analysis engine. It runs on loopback with a token made for this run,
+// so file checks need no account and no source code leaves the computer.
+let coreRuntime = null;
+let corePending = null;
 
 function secretsPath() {
   return path.join(app.getPath("userData"), "secrets.json");
@@ -77,7 +93,7 @@ function delay(ms) {
 function githubBaseUrl(config) {
   const base = String(config.backendUrl || "").trim().replace(/\/+$/, "");
   if (!/^https?:\/\//i.test(base)) {
-    throw new Error("Set a valid backend URL in Settings before signing in with GitHub.");
+    throw new Error("Codle's account service is not configured.");
   }
   return base;
 }
@@ -92,7 +108,7 @@ async function githubRequest(config, pathname, init = {}) {
     });
   } catch (error) {
     const reason = error instanceof Error ? error.message : "network error";
-    throw new Error(`Codle cannot reach ${base}. Check the backend URL in Settings. (${reason})`);
+    throw new Error(`Codle cannot reach its account service. Check your internet connection. (${reason})`);
   }
   let body = null;
   try {
@@ -130,20 +146,444 @@ async function writeGithubSession(session) {
   await fs.chmod(file, 0o600);
 }
 
+/* Local engine discovery file ------------------------------------------- */
+
+// The VS Code / Cursor extension reads this file to find the local engine.
+// It holds the loopback URL and the per-run token, so only the current user
+// may read it. It is removed when the engine stops.
+function engineInfoPath() {
+  return path.join(configDir(), "desktop-engine.json");
+}
+
+async function publishEngineInfo(runtime) {
+  const file = engineInfoPath();
+  await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+  const info = {
+    url: runtime.url,
+    token: runtime.token,
+    pid: runtime.child?.pid ?? null,
+    startedAt: new Date().toISOString(),
+  };
+  const tmp = `${file}.${process.pid}.tmp`;
+  await fs.writeFile(tmp, `${JSON.stringify(info)}\n`, { mode: 0o600 });
+  await fs.rename(tmp, file);
+  try {
+    await fs.chmod(file, 0o600);
+  } catch {
+    // Best effort on filesystems without POSIX modes.
+  }
+}
+
+function removeEngineInfoSync(token) {
+  const file = engineInfoPath();
+  try {
+    if (token && fsSync.existsSync(file)) {
+      let raw = null;
+      try {
+        raw = JSON.parse(fsSync.readFileSync(file, "utf8"));
+      } catch {
+        raw = null;
+      }
+      if (raw && typeof raw.token === "string" && raw.token !== token) {
+        return;
+      }
+    }
+    fsSync.rmSync(file, { force: true });
+  } catch {
+    // Nothing to clear.
+  }
+}
+
+/* Open in VS Code / Cursor ----------------------------------------------- */
+
+const EDITOR_DEFS = [
+  { id: "vscode", name: "VS Code" },
+  { id: "cursor", name: "Cursor" },
+];
+
+function isExecutableFile(candidate) {
+  try {
+    const stat = fsSync.statSync(candidate);
+    if (!stat.isFile()) {
+      return false;
+    }
+    if (process.platform !== "win32") {
+      fsSync.accessSync(candidate, fsSync.constants.X_OK);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function editorInstallPaths(id) {
+  const home = os.homedir();
+  if (process.platform === "darwin") {
+    const bundle = id === "vscode" ? "Visual Studio Code.app" : "Cursor.app";
+    const binary = id === "vscode" ? "code" : "cursor";
+    return [
+      `/Applications/${bundle}/Contents/Resources/app/bin/${binary}`,
+      path.join(home, "Applications", bundle, "Contents", "Resources", "app", "bin", binary),
+    ];
+  }
+  if (process.platform === "win32") {
+    const localAppData = process.env.LOCALAPPDATA || path.join(home, "AppData", "Local");
+    const programFiles = process.env.ProgramFiles || "C:\\Program Files";
+    const programFilesX86 = process.env["ProgramFiles(x86)"] || "C:\\Program Files (x86)";
+    if (id === "vscode") {
+      return [
+        path.join(localAppData, "Programs", "Microsoft VS Code", "Code.exe"),
+        path.join(programFiles, "Microsoft VS Code", "Code.exe"),
+        path.join(programFilesX86, "Microsoft VS Code", "Code.exe"),
+      ];
+    }
+    return [
+      path.join(localAppData, "Programs", "cursor", "Cursor.exe"),
+      path.join(localAppData, "Programs", "Cursor", "Cursor.exe"),
+      path.join(programFiles, "Cursor", "Cursor.exe"),
+    ];
+  }
+  if (id === "vscode") {
+    return ["/usr/share/code/bin/code", "/usr/bin/code", "/snap/bin/code"];
+  }
+  return [
+    "/usr/share/cursor/cursor",
+    "/usr/bin/cursor",
+    "/usr/local/bin/cursor",
+    "/opt/Cursor/cursor",
+    "/opt/cursor/cursor",
+  ];
+}
+
+function findExecutableOnPath(names) {
+  const rawPath = process.env.PATH || "";
+  const extensions =
+    process.platform === "win32"
+      ? (process.env.PATHEXT || ".EXE;.CMD;.BAT;.COM").split(";").filter(Boolean)
+      : [""];
+  for (const dir of rawPath.split(path.delimiter)) {
+    if (!dir) continue;
+    for (const name of names) {
+      const hasExtension = /\.[a-z0-9]+$/i.test(name);
+      for (const ext of hasExtension ? [""] : extensions) {
+        const full = path.join(dir, `${name}${ext}`);
+        if (isExecutableFile(full)) {
+          return full;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function windowsExeForShim(shim, id) {
+  if (process.platform !== "win32" || !/\.(cmd|bat)$/i.test(shim)) {
+    return shim;
+  }
+  // A .cmd shim cannot be spawned without a shell. The real editor binary
+  // sits in a parent folder (VS Code: bin/../Code.exe; Cursor:
+  // resources/app/bin/../../../Cursor.exe), so prefer that.
+  const exeName = id === "vscode" ? "Code.exe" : "Cursor.exe";
+  let dir = path.dirname(shim);
+  for (let depth = 0; depth < 5; depth += 1) {
+    const candidate = path.join(dir, exeName);
+    if (isExecutableFile(candidate)) {
+      return candidate;
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return shim;
+}
+
+function findEditorCommand(id) {
+  for (const candidate of editorInstallPaths(id)) {
+    if (isExecutableFile(candidate)) {
+      return candidate;
+    }
+  }
+  if (process.platform === "win32") {
+    const shim = findExecutableOnPath(
+      id === "vscode" ? ["code.cmd", "code.exe", "code.bat"] : ["cursor.cmd", "cursor.exe", "cursor.bat"]
+    );
+    return shim ? windowsExeForShim(shim, id) : null;
+  }
+  return findExecutableOnPath([id === "vscode" ? "code" : "cursor"]);
+}
+
+function availableEditors() {
+  return EDITOR_DEFS.filter((def) => findEditorCommand(def.id)).map(({ id, name }) => ({
+    id,
+    name,
+  }));
+}
+
+async function openInEditor(payload = {}) {
+  const { filePath, editor } = payload;
+  const def = EDITOR_DEFS.find((item) => item.id === editor);
+  if (!def) {
+    throw new Error("Choose VS Code or Cursor.");
+  }
+  if (typeof filePath !== "string" || !filePath.trim()) {
+    throw new Error("No file to open.");
+  }
+  let stat;
+  try {
+    stat = fsSync.statSync(filePath);
+  } catch {
+    throw new Error("The file is no longer at this path.");
+  }
+  if (!stat.isFile()) {
+    throw new Error("The file is no longer at this path.");
+  }
+  const command = findEditorCommand(def.id);
+  if (!command) {
+    throw new Error(`${def.name} was not found on this computer.`);
+  }
+  if (process.platform === "win32" && /\.(cmd|bat)$/i.test(command)) {
+    throw new Error(`${def.name} was found, but its app could not be located. Install ${def.name} again.`);
+  }
+  const line = Math.max(1, Math.trunc(Number(payload.line) || 1));
+  const column = Math.max(1, Math.trunc(Number(payload.column) || 1));
+  const child = spawn(command, ["--goto", `${filePath}:${line}:${column}`], {
+    detached: true,
+    stdio: "ignore",
+    windowsHide: true,
+  });
+  await new Promise((resolve, reject) => {
+    child.once("error", () => reject(new Error(`Could not start ${def.name}.`)));
+    child.once("spawn", () => resolve());
+  });
+  child.unref();
+  return { ok: true, editor: def.name };
+}
+
+/* Local analysis engine ------------------------------------------------- */
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.unref();
+    server.on("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      const port = typeof address === "object" && address ? address.port : 0;
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+function packagedCorePath() {
+  const name = process.platform === "win32" ? "codle-core.exe" : "codle-core";
+  return path.join(process.resourcesPath, "core", name);
+}
+
+function devCoreCommand() {
+  const backendDir = path.resolve(__dirname, "..", "..", "backend");
+  const venvPython =
+    process.platform === "win32"
+      ? path.join(backendDir, ".venv", "Scripts", "python.exe")
+      : path.join(backendDir, ".venv", "bin", "python");
+  const python =
+    process.env.CODLE_CORE_PYTHON ||
+    (fsSync.existsSync(venvPython) ? venvPython : process.platform === "win32" ? "python" : "python3");
+  return { command: python, args: [path.join(backendDir, "codle_core.py")], cwd: backendDir };
+}
+
+function stopCoreChild(child) {
+  if (!child || child.exitCode !== null) {
+    return;
+  }
+  if (process.platform === "win32") {
+    try {
+      execFile("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true }, () => undefined);
+    } catch {
+      try {
+        child.kill();
+      } catch {
+        // The process already ended.
+      }
+    }
+    return;
+  }
+  try {
+    child.kill("SIGTERM");
+  } catch {
+    // The process already ended.
+  }
+  const timer = setTimeout(() => {
+    if (child.exitCode === null) {
+      try {
+        child.kill("SIGKILL");
+      } catch {
+        // The process already ended.
+      }
+    }
+  }, 1500);
+  timer.unref?.();
+}
+
+async function launchCore() {
+  if (coreRuntime) {
+    if (coreRuntime.child) {
+      stopCoreChild(coreRuntime.child);
+    }
+    removeEngineInfoSync(coreRuntime.token);
+  }
+  coreRuntime = null;
+  // Remove a stale file left by a crashed run so the editor never reads it.
+  removeEngineInfoSync();
+
+  if (!app.isPackaged && process.env.CODLE_CORE_URL) {
+    // QA or local development can point at a core that is already running.
+    coreRuntime = {
+      url: String(process.env.CODLE_CORE_URL).replace(/\/+$/, ""),
+      token: String(process.env.CODLE_CORE_TOKEN || ""),
+      child: null,
+    };
+    if (coreRuntime.token) {
+      await publishEngineInfo(coreRuntime).catch(() => undefined);
+    }
+    return coreRuntime;
+  }
+
+  const port = await freePort();
+  const token = crypto.randomBytes(32).toString("hex");
+  const userData = app.getPath("userData");
+  await fs.mkdir(userData, { recursive: true });
+
+  let command;
+  let args = [];
+  let cwd = userData;
+  if (app.isPackaged) {
+    command = packagedCorePath();
+    if (!fsSync.existsSync(command)) {
+      throw new Error("The local Codle engine is missing from this build. Install Codle again.");
+    }
+  } else {
+    const dev = devCoreCommand();
+    command = dev.command;
+    args = dev.args;
+    cwd = dev.cwd;
+  }
+
+  const env = {
+    ...process.env,
+    CODLE_ENV: "development",
+    CODLE_LOCAL_MODE: "true",
+    CODLE_LOCAL_TOKEN: token,
+    CODLE_SECRET_KEY: crypto.randomBytes(32).toString("hex"),
+    CODLE_PORT: String(port),
+    CODLE_DB_PATH: path.join(userData, "core.db"),
+    CODLE_LOCAL_AI_ENABLED: "false",
+    CODLE_ALLOW_DEV_ANALYZE: "false",
+    CODLE_DATABASE_URL: "",
+    CODLE_GEMINI_API_KEY: "",
+    CODLE_OPENAI_API_KEY: "",
+    PYTHONUNBUFFERED: "1",
+    PYTHONNOUSERSITE: "1",
+  };
+
+  let stderr = "";
+  const child = spawn(command, args, {
+    cwd,
+    env,
+    windowsHide: true,
+    stdio: ["ignore", "ignore", "pipe"],
+  });
+  child.stderr?.on("data", (chunk) => {
+    stderr = `${stderr}${chunk.toString()}`.slice(-2400);
+  });
+  child.on("error", (error) => {
+    stderr = `${stderr}\n${error.message}`.slice(-2400);
+  });
+  child.on("exit", () => {
+    if (coreRuntime?.child === child) {
+      coreRuntime = null;
+      removeEngineInfoSync(token);
+    }
+  });
+
+  const url = `http://127.0.0.1:${port}`;
+  const deadline = Date.now() + 20000;
+  while (Date.now() < deadline) {
+    if (child.exitCode !== null) {
+      const detail = stderr.trim().split("\n").slice(-3).join(" ").slice(0, 300);
+      throw new Error(`The local Codle engine stopped before it was ready.${detail ? ` ${detail}` : ""}`);
+    }
+    try {
+      const response = await fetch(`${url}/health/live`, { signal: AbortSignal.timeout(1000) });
+      if (response.ok) {
+        coreRuntime = { url, token, child };
+        await publishEngineInfo(coreRuntime).catch(() => undefined);
+        return coreRuntime;
+      }
+    } catch {
+      // The engine is still starting.
+    }
+    await delay(150);
+  }
+  stopCoreChild(child);
+  throw new Error("The local Codle engine did not start in time.");
+}
+
+async function ensureCore() {
+  if (coreRuntime?.url) {
+    return coreRuntime;
+  }
+  if (!corePending) {
+    corePending = launchCore().finally(() => {
+      corePending = null;
+    });
+  }
+  return corePending;
+}
+
+async function withCore(task) {
+  const runtime = await ensureCore();
+  const backend = { baseUrl: runtime.url, token: runtime.token };
+  try {
+    return await task(backend);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (/fetch failed|ECONNREFUSED|ECONNRESET|socket hang up|other side closed/i.test(message)) {
+      throw new Error("The local Codle engine stopped. Try again.");
+    }
+    throw error;
+  }
+}
+
+/* Window and menu ------------------------------------------------------- */
+
 function createWindow() {
+  const isMac = process.platform === "darwin";
   mainWindow = new BrowserWindow({
-    width: 1220,
-    height: 820,
+    width: 1060,
+    height: 720,
     minWidth: 940,
-    minHeight: 620,
-    backgroundColor: "#0b0d10",
-    title: "Codle",
+    minHeight: 660,
+    show: false,
+    backgroundColor: WINDOW_BG,
+    title: APP_NAME,
+    icon: path.join(__dirname, "icon.png"),
+    frame: isMac,
+    titleBarStyle: isMac ? "hiddenInset" : undefined,
+    trafficLightPosition: isMac ? { x: 20, y: 21 } : undefined,
+    autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      spellcheck: false,
     },
+  });
+
+  mainWindow.once("ready-to-show", () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.show();
+    }
   });
 
   const devUrl = process.env.CODLE_DEV_SERVER_URL;
@@ -170,20 +610,98 @@ function createWindow() {
   });
 }
 
-app.whenReady().then(() => {
-  createWindow();
-  app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow();
+function setupMenu() {
+  if (process.platform !== "darwin") {
+    Menu.setApplicationMenu(null);
+    return;
+  }
+  app.setAboutPanelOptions({
+    applicationName: APP_NAME,
+    applicationVersion: app.getVersion(),
+    copyright: "Codle",
+  });
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([
+      {
+        label: APP_NAME,
+        submenu: [
+          { role: "about" },
+          { type: "separator" },
+          { role: "hide" },
+          { role: "hideOthers" },
+          { role: "unhide" },
+          { type: "separator" },
+          { role: "quit" },
+        ],
+      },
+      {
+        label: "Edit",
+        submenu: [
+          { role: "undo" },
+          { role: "redo" },
+          { type: "separator" },
+          { role: "cut" },
+          { role: "copy" },
+          { role: "paste" },
+          { role: "selectAll" },
+        ],
+      },
+      {
+        label: "Window",
+        submenu: [{ role: "minimize" }, { role: "zoom" }, { type: "separator" }, { role: "front" }],
+      },
+    ])
+  );
+}
+
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    if (!mainWindow) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.focus();
+  });
+
+  app.whenReady().then(() => {
+    setupMenu();
+    createWindow();
+    // Start the engine during the welcome screen so the first file check is fast.
+    void ensureCore().catch(() => undefined);
+    app.on("activate", () => {
+      if (BrowserWindow.getAllWindows().length === 0) {
+        createWindow();
+      }
+    });
+  });
+
+  app.on("window-all-closed", () => {
+    if (process.platform !== "darwin") {
+      app.quit();
     }
   });
-});
+}
 
-app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") {
-    app.quit();
+app.on("before-quit", () => {
+  if (coreRuntime) {
+    if (coreRuntime.child) {
+      stopCoreChild(coreRuntime.child);
+    }
+    removeEngineInfoSync(coreRuntime.token);
+  }
+  coreRuntime = null;
+});
+process.on("exit", () => {
+  if (coreRuntime) {
+    if (coreRuntime.child) {
+      stopCoreChild(coreRuntime.child);
+    }
+    removeEngineInfoSync(coreRuntime.token);
   }
 });
+
+/* IPC ------------------------------------------------------------------- */
 
 ipcMain.handle("app:info", async () => ({
   version: app.getVersion(),
@@ -192,34 +710,65 @@ ipcMain.handle("app:info", async () => ({
   userData: app.getPath("userData"),
 }));
 
-ipcMain.handle("project:choose", async () => {
+ipcMain.handle("file:choose", async () => {
+  if (process.env.CODLE_QA_FILE) {
+    return process.env.CODLE_QA_FILE;
+  }
   const result = await dialog.showOpenDialog(mainWindow, {
-    title: "Select a project folder",
+    title: "Open a file",
+    properties: ["openFile"],
+    filters: [
+      { name: "Code files", extensions: SOURCE_EXTENSIONS },
+      { name: "All files", extensions: ["*"] },
+    ],
+  });
+  return result.canceled ? null : result.filePaths[0] || null;
+});
+
+ipcMain.handle("folder:choose", async () => {
+  if (process.env.CODLE_QA_FOLDER) {
+    return process.env.CODLE_QA_FOLDER;
+  }
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: "Choose a folder",
     properties: ["openDirectory"],
   });
   return result.canceled ? null : result.filePaths[0] || null;
 });
 
-ipcMain.handle("scan:start", async (_event, { root }) => {
+ipcMain.handle("file:scan", async (_event, payload = {}) => {
+  const { filePath } = payload;
+  if (typeof filePath !== "string" || !filePath.trim()) {
+    throw new Error("Choose a file to check.");
+  }
+  return withCore((backend) => scanFile(filePath, { backend }));
+});
+
+ipcMain.handle("project:scan", async (_event, payload = {}) => {
+  const { root } = payload;
+  if (typeof root !== "string" || !root.trim()) {
+    throw new Error("Choose a folder to scan.");
+  }
   if (scanAbort) {
     throw new Error("A scan is already running.");
   }
-  const config = await readConfig();
-  const controller = new AbortController();
-  scanAbort = controller;
-  try {
-    return await scanProject(root, {
-      backend: { baseUrl: config.backendUrl },
-      signal: controller.signal,
-      onProgress: (progress) => {
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.webContents.send("scan:progress", progress);
-        }
-      },
-    });
-  } finally {
-    scanAbort = null;
-  }
+  return withCore(async (backend) => {
+    const controller = new AbortController();
+    scanAbort = controller;
+    try {
+      return await scanProject(root, {
+        backend,
+        signal: controller.signal,
+        onProgress: (progress) => {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send("scan:progress", progress);
+          }
+        },
+      });
+    } finally {
+      scanAbort = null;
+    }
+  });
 });
 
 ipcMain.handle("scan:cancel", () => {
@@ -230,44 +779,73 @@ ipcMain.handle("scan:cancel", () => {
   return false;
 });
 
-ipcMain.handle("repair:preview", async (_event, { root, finding }) => {
-  const config = await readConfig();
+ipcMain.handle("repair:preview", async (_event, payload = {}) => {
+  const { root, finding } = payload;
   const file = resolveProjectFile(root, finding?.file);
-  return previewRepair(file, finding, { baseUrl: config.backendUrl });
+  return withCore((backend) => previewRepair(file, finding, backend));
 });
 
-ipcMain.handle("repair:apply", async (_event, { root, finding, expectedOriginalHash }) => {
-  const config = await readConfig();
+ipcMain.handle("repair:confirm", async (_event, payload = {}) => {
+  // Automated QA cannot click a native dialog. This hook exists only in dev
+  // sessions that set the variable on purpose.
+  if (process.env.CODLE_QA_AUTO_CONFIRM === "1") {
+    return true;
+  }
+  const response = await dialog.showMessageBox(mainWindow, {
+    type: "warning",
+    buttons: ["Apply fix", "Cancel"],
+    defaultId: 0,
+    cancelId: 1,
+    title: typeof payload.title === "string" ? payload.title : "Apply this fix?",
+    message: typeof payload.message === "string" ? payload.message : "Apply this fix to the file?",
+    detail: typeof payload.detail === "string" ? payload.detail : "",
+    noLink: true,
+  });
+  return response.response === 0;
+});
+
+ipcMain.handle("repair:apply", async (_event, payload = {}) => {
+  const { root, finding, expectedOriginalHash } = payload;
   const file = resolveProjectFile(root, finding?.file);
-  let preview;
-  try {
-    preview = await previewRepair(file, finding, { baseUrl: config.backendUrl });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    throw new Error(
-      `Could not verify the repair against ${config.backendUrl}: ${message}. The file was not changed.`
-    );
-  }
-  if (
-    typeof expectedOriginalHash !== "string" ||
-    !expectedOriginalHash ||
-    preview.originalHash !== expectedOriginalHash
-  ) {
-    return {
-      ok: false,
-      file,
-      verified: false,
-      error: "The file changed after the preview. Preview the repair again. The file was not changed.",
-    };
-  }
-  return applyRepair(preview, { baseUrl: config.backendUrl });
+  return withCore(async (backend) => {
+    let preview;
+    try {
+      preview = await previewRepair(file, finding, backend);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new Error(`Could not verify the repair: ${message}. The file was not changed.`);
+    }
+    if (
+      typeof expectedOriginalHash !== "string" ||
+      !expectedOriginalHash ||
+      preview.originalHash !== expectedOriginalHash
+    ) {
+      return {
+        ok: false,
+        file,
+        verified: false,
+        error: "The file changed after the preview. Preview the fix again. The file was not changed.",
+      };
+    }
+    return applyRepair(preview, backend);
+  });
 });
 
 ipcMain.handle("extensions:scan", () => discoverExtensions());
 
+ipcMain.handle("engine:health", async () => {
+  try {
+    await ensureCore();
+    return true;
+  } catch {
+    return false;
+  }
+});
+
 ipcMain.handle("settings:get", () => readConfig());
 
-ipcMain.handle("settings:set", async (_event, { config }) => {
+ipcMain.handle("settings:set", async (_event, payload = {}) => {
+  const { config } = payload;
   if (!config || typeof config !== "object") {
     throw new Error("Invalid settings.");
   }
@@ -275,11 +853,6 @@ ipcMain.handle("settings:set", async (_event, { config }) => {
     backendUrl: String(config.backendUrl || ""),
     xaiModel: String(config.xaiModel || ""),
   });
-});
-
-ipcMain.handle("backend:health", async () => {
-  const config = await readConfig();
-  return backendHealth({ baseUrl: config.backendUrl });
 });
 
 ipcMain.handle("secrets:status", async () => {
@@ -296,10 +869,11 @@ ipcMain.handle("secrets:status", async () => {
   };
 });
 
-ipcMain.handle("secrets:save", async (_event, { key }) => {
+ipcMain.handle("secrets:save", async (_event, payload = {}) => {
+  const { key } = payload;
   if (!secureStorageAvailable()) {
     throw new Error(
-      "OS secure storage is not available. Codle will not write a plaintext key. Use the CLI environment variable or enable a system keyring."
+      "OS secure storage is not available. Codle will not write a plaintext key. Enable a system keyring and try again."
     );
   }
   if (typeof key !== "string" || key.trim().length < 8) {
@@ -326,7 +900,8 @@ ipcMain.handle("secrets:test", async () => {
   return testXaiKey(key);
 });
 
-ipcMain.handle("ai:explain", async (_event, { finding }) => {
+ipcMain.handle("ai:explain", async (_event, payload = {}) => {
+  const { finding } = payload;
   const key = await readStoredKey();
   if (!key) {
     return { ok: false, error: "No Grok key is configured." };
@@ -389,7 +964,7 @@ ipcMain.handle("github:login", async () => {
     try {
       await shell.openExternal(pending.verification_uri);
     } catch {
-      // The settings card shows the address as a fallback.
+      // The sheet shows the address as a fallback.
     }
   }
   const expiresAt = Date.now() + pending.expires_in * 1000;
@@ -456,10 +1031,35 @@ ipcMain.handle("github:logout", async () => {
   return { signedIn: false };
 });
 
-ipcMain.handle("open:external", async (_event, { url }) => {
+ipcMain.handle("open:external", async (_event, payload = {}) => {
+  const { url } = payload;
   if (typeof url !== "string" || !/^https:\/\//i.test(url)) {
     return false;
   }
   await shell.openExternal(url);
+  return true;
+});
+
+ipcMain.handle("editors:list", () => availableEditors());
+
+ipcMain.handle("editor:open", (_event, payload = {}) => openInEditor(payload));
+
+ipcMain.handle("window:minimize", () => {
+  mainWindow?.minimize();
+  return true;
+});
+
+ipcMain.handle("window:toggleMaximize", () => {
+  if (!mainWindow) return false;
+  if (mainWindow.isMaximized()) {
+    mainWindow.unmaximize();
+  } else {
+    mainWindow.maximize();
+  }
+  return true;
+});
+
+ipcMain.handle("window:close", () => {
+  mainWindow?.close();
   return true;
 });

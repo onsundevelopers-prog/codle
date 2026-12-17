@@ -1,5 +1,4 @@
 import * as vscode from "vscode";
-import { AuthManager } from "./auth";
 import { CodleApi, CodleApiError } from "./api";
 import { DiagnosticsManager, severityIcon } from "./diagnostics";
 import { safeApplyFix } from "./safeApply";
@@ -8,19 +7,15 @@ import { registerCodeActions } from "./codeActions";
 let debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
 // Lines edited since the last analysis — these get the loading shimmer
 const pendingEditedLines = new Map<string, Set<number>>();
+let reconnectTimer: ReturnType<typeof setInterval> | undefined;
 
 export function activate(context: vscode.ExtensionContext): void {
-  // The API reads the session through this indirection, so the two objects
-  // can refer to each other without a circular initializer.
-  let readToken: () => Promise<string | undefined> = async () => undefined;
-  const api = new CodleApi(() => readToken());
-  const auth = new AuthManager(context.secrets, api);
-  readToken = () => auth.getToken();
+  const api = new CodleApi();
   const diagnostics = new DiagnosticsManager(api);
   registerCodeActions(context, diagnostics);
-  let signedIn = false;
-  let signingIn = false;
-  let authPrompted = false;
+  let connected = false;
+  let connecting = false;
+  let connectAttempt: Promise<boolean> | undefined;
 
   // Status bar (bottom-left): always shows how many Codle issues are open.
   // Click jumps to the next issue popup.
@@ -38,18 +33,18 @@ export function activate(context: vscode.ExtensionContext): void {
     if (issueCount !== undefined) {
       lastIssueCount = issueCount;
     }
-    if (signingIn) {
-      statusBar.text = "$(sync~spin) Codle: signing in…";
-      statusBar.tooltip = "Approve the GitHub code in your browser";
+    if (connecting) {
+      statusBar.text = "$(sync~spin) Codle: connecting…";
+      statusBar.tooltip = "Looking for the Codle desktop app";
       statusBar.backgroundColor = undefined;
-      statusBar.command = "codle.login";
+      statusBar.command = "codle.connect";
       return;
     }
-    if (!signedIn) {
-      statusBar.text = "$(account) Codle: Sign in";
-      statusBar.tooltip = "Connect GitHub to underline code problems in your editor";
+    if (!connected) {
+      statusBar.text = "$(plug) Codle: Desktop app off";
+      statusBar.tooltip = "Start the Codle desktop app to analyze code";
       statusBar.backgroundColor = undefined;
-      statusBar.command = "codle.login";
+      statusBar.command = "codle.connect";
       return;
     }
     if (analyzing > 0) {
@@ -95,8 +90,7 @@ export function activate(context: vscode.ExtensionContext): void {
   ): Promise<void> {
     // Re-analyze first so the next popup reflects the post-fix file.
     const count = await runAnalysis(document);
-    setStatusIdle(count);
-    if (count <= 0) {
+    if (count === null || count <= 0) {
       return;
     }
     const next = diagnostics.getNextIssue(document.uri, afterLineZeroBased);
@@ -105,50 +99,60 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   }
 
-  function showSignInPrompt(): void {
-    if (authPrompted) {
-      return;
+  /** One connection attempt; concurrent callers share it. */
+  function startConnect(): Promise<boolean> {
+    if (connectAttempt) {
+      return connectAttempt;
     }
-    authPrompted = true;
-    void vscode.window
-      .showWarningMessage(
-        "Codle: connect GitHub to underline code problems in this editor.",
-        "Connect GitHub"
-      )
-      .then((choice) => {
-        authPrompted = false;
-        if (choice) {
-          void signIn();
-        }
-      });
-  }
-
-  async function signIn(): Promise<boolean> {
-    if (signingIn) {
-      return false;
-    }
-    signingIn = true;
+    connecting = true;
     setStatusIdle();
-    try {
-      const ok = await auth.login();
-      signedIn = ok || (await auth.isAuthenticated());
-      if (ok) {
-        for (const editor of vscode.window.visibleTextEditors) {
-          if (editor.document.uri.scheme === "file") {
-            void runAnalysis(editor.document);
+    const attempt = (async () => {
+      try {
+        const ok = await api.isAvailable();
+        const wasConnected = connected;
+        connected = ok;
+        backendWarned = false;
+        if (ok && !wasConnected) {
+          for (const doc of vscode.workspace.textDocuments ?? []) {
+            if (doc.uri.scheme === "file") {
+              void runAnalysis(doc);
+            }
           }
         }
+        return ok;
+      } finally {
+        connecting = false;
+        connectAttempt = undefined;
+        setStatusIdle();
       }
-      return ok;
-    } finally {
-      signingIn = false;
-      refreshStatusBar();
-    }
+    })();
+    connectAttempt = attempt;
+    return attempt;
   }
 
-  async function runAnalysis(document: vscode.TextDocument): Promise<number> {
-    if (!signedIn) {
-      return 0;
+  /** Find the desktop engine and, on a new connection, analyze open files. */
+  function connect(showMessage = false): Promise<boolean> {
+    const attempt = startConnect();
+    if (!showMessage) {
+      return attempt;
+    }
+    return attempt.then((ok) => {
+      if (ok) {
+        vscode.window.showInformationMessage(
+          "Codle: connected to the Codle desktop app."
+        );
+      } else {
+        vscode.window.showWarningMessage(
+          "Codle: the desktop app is not running. Start Codle, then try again."
+        );
+      }
+      return ok;
+    });
+  }
+
+  async function runAnalysis(document: vscode.TextDocument): Promise<number | null> {
+    if (!connected) {
+      return null;
     }
     analyzing++;
     setStatusIdle();
@@ -162,42 +166,47 @@ export function activate(context: vscode.ExtensionContext): void {
       const count = await diagnostics.analyzeDocument(document, edited);
       diagnostics.clearLoading(document.uri);
       analyzing--;
+      backendWarned = false;
       setStatusIdle(count);
       return count;
     } catch (err) {
       diagnostics.clearLoading(document.uri);
       analyzing--;
-      setStatusIdle();
-      if (err instanceof CodleApiError && err.status === 401) {
-        diagnostics.clearDiagnostics(document.uri);
-        signedIn = false;
-        await auth.clearSession();
-        setStatusIdle();
-        showSignInPrompt();
-        return 0;
-      }
       if (err instanceof CodleApiError && err.status === 429) {
         // Keep the last underlines. The next edit starts a fresh analysis when
         // the hourly request budget has room again.
+        setStatusIdle();
         vscode.window.setStatusBarMessage(
           "$(clock) Codle: analysis limit reached. The next edit retries.",
           8000
         );
-        return 0;
+        return null;
       }
-      diagnostics.clearDiagnostics(document.uri);
+      diagnostics.clearDocument(document.uri);
+      if (err instanceof CodleApiError && (err.status === 401 || err.status === 0)) {
+        connected = false;
+      }
+      setStatusIdle();
       if (!backendWarned) {
         backendWarned = true;
-        const detail =
-          err instanceof Error ? err.message : "The request failed.";
-        vscode.window.showErrorMessage(`Codle: ${detail}`);
+        if (err instanceof CodleApiError && err.status === 401) {
+          vscode.window.showWarningMessage(
+            "Codle: lost the connection to the Codle desktop app. Start or restart Codle."
+          );
+        } else {
+          const detail = err instanceof Error ? err.message : "The request failed.";
+          vscode.window.showErrorMessage(`Codle: ${detail}`);
+        }
       }
-      return 0;
+      return null;
     }
   }
 
   async function scanWorkspace(): Promise<void> {
-    if (!signedIn && !(await signIn())) {
+    if (!connected && !(await connect(false))) {
+      vscode.window.showWarningMessage(
+        "Codle: start the Codle desktop app to scan a workspace."
+      );
       return;
     }
     if (!vscode.workspace.workspaceFolders?.length) {
@@ -265,41 +274,25 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.window.showInformationMessage(`Codle: ${parts.join(", ")}.`);
   }
 
-  async function refreshStatusBar(): Promise<void> {
-    const editor = vscode.window.activeTextEditor;
-    if (editor) {
-      setStatusIdle(diagnostics.getIssuesForDocument(editor.document.uri).length);
-    } else {
-      setStatusIdle(lastIssueCount);
+  // Connect at startup, then retry until the desktop app is running.
+  void connect(false);
+  reconnectTimer = setInterval(() => {
+    if (!connected) {
+      void connect(false);
     }
-  }
-
-  /** Check the saved session once, then start live analysis. */
-  async function initialize(): Promise<void> {
-    const user = await auth.validateSession();
-    // A network failure keeps the token and is reported by analysis. Only a
-    // 401 clears it, so the user is not asked to sign in again while offline.
-    signedIn = Boolean(user) || (await auth.isAuthenticated());
-    setStatusIdle();
-    if (!signedIn) {
-      if (vscode.window.visibleTextEditors.some((e) => e.document.uri.scheme === "file")) {
-        showSignInPrompt();
+  }, 4000);
+  context.subscriptions.push({
+    dispose: () => {
+      if (reconnectTimer) {
+        clearInterval(reconnectTimer);
+        reconnectTimer = undefined;
       }
-      return;
-    }
-    // Analyze files that are already open when the extension starts.
-    for (const editor of vscode.window.visibleTextEditors) {
-      if (editor.document.uri.scheme === "file") {
-        void runAnalysis(editor.document);
-      }
-    }
-  }
-
-  void initialize();
+    },
+  });
 
   // Debounced real-time analysis
   function scheduleAnalysis(document: vscode.TextDocument): void {
-    if (!signedIn) {
+    if (!connected) {
       return;
     }
     const key = document.uri.toString();
@@ -345,7 +338,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.window.onDidChangeActiveTextEditor((editor) => {
       if (
         editor &&
-        signedIn &&
+        connected &&
         editor.document.uri.scheme === "file" &&
         diagnostics.getIssuesForDocument(editor.document.uri).length === 0
       ) {
@@ -432,18 +425,8 @@ export function activate(context: vscode.ExtensionContext): void {
       }
     ),
 
-    vscode.commands.registerCommand("codle.login", async () => {
-      await signIn();
-    }),
-
-    vscode.commands.registerCommand("codle.logout", async () => {
-      await auth.clearSession();
-      signedIn = false;
-      for (const editor of vscode.window.visibleTextEditors) {
-        diagnostics.clearDocument(editor.document.uri);
-      }
-      setStatusIdle(0);
-      vscode.window.showInformationMessage("Codle: Signed out.");
+    vscode.commands.registerCommand("codle.connect", async () => {
+      await connect(true);
     }),
 
     vscode.commands.registerCommand("codle.scanWorkspace", scanWorkspace),
@@ -454,11 +437,18 @@ export function activate(context: vscode.ExtensionContext): void {
         vscode.window.showWarningMessage("No active file to analyze.");
         return;
       }
-      if (!signedIn && !(await signIn())) {
+      if (!connected && !(await connect(false))) {
+        vscode.window.showWarningMessage(
+          "Codle: start the Codle desktop app to analyze code."
+        );
         return;
       }
       const count = await runAnalysis(editor.document);
-      vscode.window.showInformationMessage(`Codle: Analysis complete — ${count} issue(s) found.`);
+      if (count !== null) {
+        vscode.window.showInformationMessage(
+          `Codle: analysis complete — ${count} ${count === 1 ? "issue" : "issues"} found.`
+        );
+      }
     }),
 
     vscode.commands.registerCommand("codle.showIssue", async (issueId: string) => {
@@ -553,4 +543,8 @@ export function activate(context: vscode.ExtensionContext): void {
 export function deactivate(): void {
   debounceTimers.forEach(clearTimeout);
   debounceTimers.clear();
+  if (reconnectTimer) {
+    clearInterval(reconnectTimer);
+    reconnectTimer = undefined;
+  }
 }

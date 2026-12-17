@@ -1,8 +1,5 @@
-import * as vscode from "vscode";
-import { AnalyzeResponse, AuthResponse } from "./types";
-
-/** The public Codle API. Users can point `codle.backendUrl` at a self-hosted API. */
-export const DEFAULT_BACKEND_URL = "https://codle-snowy.vercel.app";
+import { LocalEngine } from "./localEngine";
+import { AnalyzeResponse } from "./types";
 
 /** An API failure with the HTTP status, so callers can tell 401 from offline. */
 export class CodleApiError extends Error {
@@ -15,79 +12,79 @@ export class CodleApiError extends Error {
   }
 }
 
-export interface DeviceStart {
-  device_code: string;
-  user_code: string;
-  verification_uri: string;
-  expires_in?: number;
-  interval?: number;
-}
-
-export interface DevicePoll {
-  status?: string;
-  access_token?: string;
-  token_type?: string;
-  user?: AuthResponse["user"];
-  detail?: string;
-}
-
+/**
+ * Client for the Codle desktop app's local engine.
+ *
+ * The desktop app runs the engine on a free loopback port and writes the URL
+ * and per-run token to desktop-engine.json. This client reads that file, sends
+ * the token as a bearer credential and retries once with a fresh read when the
+ * engine restarted (new port or new token).
+ */
 export class CodleApi {
-  constructor(private readonly getToken: () => Promise<string | undefined>) {}
-
-  get backendUrl(): string {
-    const configured = vscode.workspace
-      .getConfiguration("codle")
-      .get<string>("backendUrl", DEFAULT_BACKEND_URL);
-    return (configured || DEFAULT_BACKEND_URL).trim().replace(/\/+$/, "");
-  }
+  constructor(private readonly engine: LocalEngine = new LocalEngine()) {}
 
   private async request<T>(
-    path: string,
+    pathname: string,
     init: RequestInit = {},
-    options: { auth?: boolean; timeoutMs?: number } = {}
+    timeoutMs = 45000
   ): Promise<T> {
-    const headers = new Headers(init.headers);
-    if (init.body && !headers.has("Content-Type")) {
-      headers.set("Content-Type", "application/json");
-    }
-    if (options.auth !== false) {
-      const token = await this.getToken();
-      if (token) {
-        headers.set("Authorization", `Bearer ${token}`);
+    let lastError: CodleApiError | undefined;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const runtime = await this.engine.locate(attempt > 0);
+      if (!runtime) {
+        throw new CodleApiError(
+          "Codle desktop is not running. Start the Codle desktop app, then try again.",
+          0
+        );
       }
-    }
 
-    let response: Response;
-    try {
-      response = await fetch(`${this.backendUrl}${path}`, {
-        ...init,
-        headers,
-        signal: AbortSignal.timeout(options.timeoutMs ?? 45000),
-      });
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : "network error";
-      throw new CodleApiError(
-        `Codle cannot reach ${this.backendUrl}. Check the codle.backendUrl setting. (${reason})`,
-        0
-      );
-    }
+      const headers = new Headers(init.headers);
+      if (init.body && !headers.has("Content-Type")) {
+        headers.set("Content-Type", "application/json");
+      }
+      headers.set("Authorization", `Bearer ${runtime.token}`);
 
-    if (!response.ok) {
-      let detail = `Request failed (${response.status})`;
+      let response: Response;
       try {
-        const body = (await response.json()) as { detail?: string };
-        if (body.detail) {
-          detail = body.detail;
-        }
-      } catch {
-        // Keep the status message when the body is not JSON.
+        response = await fetch(`${runtime.url}${pathname}`, {
+          ...init,
+          headers,
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : "network error";
+        lastError = new CodleApiError(
+          `Codle cannot reach the local engine. Start the Codle desktop app and try again. (${reason})`,
+          0
+        );
+        // The desktop app may have restarted with a new port and token.
+        continue;
       }
-      throw new CodleApiError(detail, response.status);
+
+      if (response.status === 401 && attempt === 0) {
+        // The engine may have restarted with a new per-run token.
+        lastError = new CodleApiError("The local Codle engine did not accept the connection.", 401);
+        continue;
+      }
+
+      if (!response.ok) {
+        let detail = `Request failed (${response.status})`;
+        try {
+          const body = (await response.json()) as { detail?: string };
+          if (body.detail) {
+            detail = body.detail;
+          }
+        } catch {
+          // Keep the status message when the body is not JSON.
+        }
+        throw new CodleApiError(detail, response.status);
+      }
+      if (response.status === 204) {
+        return undefined as T;
+      }
+      return (await response.json()) as T;
     }
-    if (response.status === 204) {
-      return undefined as T;
-    }
-    return (await response.json()) as T;
+    throw lastError ?? new CodleApiError("Codle could not reach the local engine.", 0);
   }
 
   async analyze(
@@ -110,30 +107,28 @@ export class CodleApi {
           focus_lines: focusLines && focusLines.length > 0 ? focusLines : undefined,
         }),
       },
-      { timeoutMs: 45000 }
+      45000
     );
   }
 
-  /** Current account for a saved session. Throws 401 when the token is stale. */
-  async me(): Promise<AuthResponse["user"]> {
-    return this.request<AuthResponse["user"]>("/api/v1/auth/me", {}, { timeoutMs: 10000 });
-  }
-
-  /** Start GitHub's device flow. No localhost callback server is needed. */
-  async deviceStart(): Promise<DeviceStart> {
-    return this.request<DeviceStart>("/api/v1/github/device/start", {}, { auth: false, timeoutMs: 20000 });
-  }
-
-  async devicePoll(deviceCode: string): Promise<DevicePoll> {
-    return this.request<DevicePoll>(
-      `/api/v1/github/device/poll?device_code=${encodeURIComponent(deviceCode)}`,
-      {},
-      { auth: false, timeoutMs: 20000 }
-    );
+  /** True when the desktop app wrote its engine file and the engine answers. */
+  async isAvailable(): Promise<boolean> {
+    const runtime = await this.engine.locate(true);
+    if (!runtime) {
+      return false;
+    }
+    try {
+      const response = await fetch(`${runtime.url}/health/live`, {
+        signal: AbortSignal.timeout(1500),
+      });
+      return response.ok;
+    } catch {
+      return false;
+    }
   }
 
   /**
-   * Post-apply syntax check. Returns undefined when the backend can't be
+   * Post-apply syntax check. Returns undefined when the engine can't be
    * reached — callers treat that as "unknown" and keep the user's edit.
    */
   async verify(
@@ -144,7 +139,7 @@ export class CodleApi {
       return await this.request<{ valid: boolean; error?: string | null }>(
         "/api/v1/analyze/verify",
         { method: "POST", body: JSON.stringify({ language, content }) },
-        { timeoutMs: 8000 }
+        8000
       );
     } catch {
       return undefined;
@@ -185,7 +180,7 @@ export class CodleApi {
             error: params.error,
           }),
         },
-        { timeoutMs: 25000 }
+        25000
       );
       if (!data.fix_code || !data.line) {
         return null;
@@ -197,15 +192,6 @@ export class CodleApi {
       };
     } catch {
       return null;
-    }
-  }
-
-  async healthCheck(): Promise<boolean> {
-    try {
-      await this.request<unknown>("/health", {}, { auth: false, timeoutMs: 5000 });
-      return true;
-    } catch {
-      return false;
     }
   }
 }

@@ -41,16 +41,27 @@
       "dist-renderer/**/*",
       "electron/main.bundle.cjs",
       "electron/preload.cjs",
+      "electron/icon.png",
       "package.json"
     ],
+    "extraResources": [
+      {
+        "from": "resources/core",
+        "to": "core"
+      }
+    ],
     "win": {
+      "icon": "build/icon.ico",
       "target": [
         {
           "target": "nsis",
           "arch": ["x64"]
         }
       ],
-      "artifactName": "Codle-Setup-${version}.${ext}"
+      "artifactName": "Codle-Setup-${version}.${ext}",
+      "signingHashAlgorithms": [
+        "sha256"
+      ]
     },
     "nsis": {
       "oneClick": false,
@@ -59,12 +70,16 @@
       "createDesktopShortcut": true
     },
     "linux": {
+      "icon": "build/icon.png",
+      "executableName": "codle",
       "target": ["AppImage"],
       "category": "Development"
     },
     "mac": {
+      "icon": "build/icon.icns",
       "target": ["dmg"],
-      "category": "public.app-category.developer-tools"
+      "category": "public.app-category.developer-tools",
+      "notarize": true
     }
   }
 }

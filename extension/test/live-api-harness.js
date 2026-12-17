@@ -1,15 +1,15 @@
 /*
  * End-to-end check without a VS Code host:
- *   real backend /api/v1/analyze -> real extension API client ->
- *   real DiagnosticsManager -> Problems entry + underline decoration.
+ *   real desktop local engine /api/v1/analyze -> real extension API client
+ *   -> real DiagnosticsManager -> Problems entry + underline decoration.
  *
- * Start a development backend on CODLE_TEST_BACKEND_URL first.
+ * Start the desktop app (or a local engine) first. This harness reads
+ * desktop-engine.json from CODLE_CONFIG_DIR, or from the normal Codle config
+ * folder when the variable is not set.
  */
 const assert = require("node:assert");
 const Module = require("node:module");
 const path = require("node:path");
-
-const backendUrl = process.env.CODLE_TEST_BACKEND_URL || "http://127.0.0.1:8010";
 
 class Position {
   constructor(line, character) {
@@ -108,7 +108,7 @@ const vscode = {
   },
   workspace: {
     getConfiguration: () => ({
-      get: (key, fallback) => (key === "backendUrl" ? backendUrl : fallback),
+      get: (_key, fallback) => fallback,
     }),
     getWorkspaceFolder: () => undefined,
   },
@@ -123,7 +123,7 @@ Module._load = function (request, parent, isMain) {
 (async () => {
   const { CodleApi } = require(path.join(__dirname, "..", "out", "api.js"));
   const { DiagnosticsManager } = require(path.join(__dirname, "..", "out", "diagnostics.js"));
-  const api = new CodleApi(async () => undefined);
+  const api = new CodleApi();
 
   const response = await api.analyze(document.fileName, "python", code);
   assert.ok(Array.isArray(response.issues), "the API must return issues");

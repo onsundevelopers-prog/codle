@@ -1,0 +1,163 @@
+name: signed-desktop
+
+# Builds signed Windows and signed + notarized macOS desktop downloads.
+# Run it from the Actions tab on the default branch. Required repository secrets:
+#   WIN_CSC_LINK, WIN_CSC_KEY_PASSWORD
+#   MAC_CSC_LINK, MAC_CSC_KEY_PASSWORD, APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID
+# The output zips keep the same file names as the public /downloads/ links.
+#
+# Each job also builds the local analysis engine from backend/codle_core.py with
+# PyInstaller, on the runner's own architecture, and places it in
+# desktop/resources/core so the app starts it from its resources folder.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+      WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+    steps:
+      - name: Check signing secrets
+        run: |
+          if (-not $env:WIN_CSC_LINK) { throw "Missing WIN_CSC_LINK repository secret." }
+          if (-not $env:WIN_CSC_KEY_PASSWORD) { throw "Missing WIN_CSC_KEY_PASSWORD repository secret." }
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build core
+        working-directory: packages/codle-core
+        run: |
+          npm ci
+          npm run build
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm ci
+      - name: Build desktop app
+        working-directory: desktop
+        run: npm run build
+      - name: Build local engine
+        working-directory: backend
+        run: |
+          python -m venv .venv-build
+          .venv-build\Scripts\python -m pip install --disable-pip-version-check -r requirements.txt pyinstaller
+          .venv-build\Scripts\python -m PyInstaller --noconfirm --clean codle-core.spec
+          if (-not (Test-Path "dist\codle-core.exe")) { throw "codle-core.exe was not built." }
+          New-Item -ItemType Directory -Force -Path "..\desktop\resources\core" | Out-Null
+          Copy-Item "dist\codle-core.exe" "..\desktop\resources\core\codle-core.exe" -Force
+      - name: Build signed Windows app
+        working-directory: desktop
+        run: npx electron-builder --win --x64 --dir --publish never -c.win.forceCodeSigning=true -c.directories.output=release-win
+      - name: Verify signature and timestamp
+        working-directory: desktop
+        run: |
+          $exe = Join-Path (Get-Location) "release-win\win-unpacked\Codle.exe"
+          if (-not (Test-Path $exe)) { throw "Codle.exe not found at $exe" }
+          $engine = Join-Path (Get-Location) "release-win\win-unpacked\resources\core\codle-core.exe"
+          if (-not (Test-Path $engine)) { throw "Local engine not found at $engine" }
+          $sig = Get-AuthenticodeSignature -FilePath $exe
+          $sig | Format-List Status, StatusMessage, SignerCertificate, TimeStamperCertificate
+          if ($sig.Status -ne "Valid") { throw "Codle.exe signature is not valid: $($sig.Status) $($sig.StatusMessage)" }
+          if (-not $sig.TimeStamperCertificate) { throw "Codle.exe signature has no timestamp." }
+      - name: Create download zip
+        working-directory: desktop
+        run: |
+          New-Item -ItemType Directory -Force -Path release | Out-Null
+          Compress-Archive -Path "release-win\win-unpacked\*" -DestinationPath "release\Codle-0.1.0-win-x64.zip" -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-windows-x64
+          path: desktop/release/Codle-0.1.0-win-x64.zip
+          if-no-files-found: error
+
+  macos:
+    # PyInstaller cannot cross-compile, so each architecture builds on a native
+    # runner: macos-15 is arm64 and macos-15-intel is x64.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x64
+    runs-on: ${{ matrix.runner }}
+    env:
+      CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+      CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    steps:
+      - name: Check signing and notarization secrets
+        run: |
+          test -n "$CSC_LINK" || { echo "Missing MAC_CSC_LINK repository secret."; exit 1; }
+          test -n "$CSC_KEY_PASSWORD" || { echo "Missing MAC_CSC_KEY_PASSWORD repository secret."; exit 1; }
+          test -n "$APPLE_ID" || { echo "Missing APPLE_ID repository secret."; exit 1; }
+          test -n "$APPLE_APP_SPECIFIC_PASSWORD" || { echo "Missing APPLE_APP_SPECIFIC_PASSWORD repository secret."; exit 1; }
+          test -n "$APPLE_TEAM_ID" || { echo "Missing APPLE_TEAM_ID repository secret."; exit 1; }
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Build core
+        working-directory: packages/codle-core
+        run: |
+          npm ci
+          npm run build
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm ci
+      - name: Build desktop app
+        working-directory: desktop
+        run: npm run build
+      - name: Build local engine
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          python3 -m venv .venv-build
+          .venv-build/bin/python -m pip install --disable-pip-version-check -r requirements.txt pyinstaller
+          .venv-build/bin/python -m PyInstaller --noconfirm --clean codle-core.spec
+          test -f dist/codle-core
+          mkdir -p ../desktop/resources/core
+          cp dist/codle-core ../desktop/resources/core/codle-core
+          chmod +x ../desktop/resources/core/codle-core
+          lipo -archs ../desktop/resources/core/codle-core
+      - name: Build signed and notarized macOS app
+        working-directory: desktop
+        run: |
+          npx electron-builder --mac --${{ matrix.arch }} --dir --publish never \
+            -c.mac.forceCodeSigning=true \
+            -c.directories.output=release-mac-${{ matrix.arch }}
+      - name: Verify signature and notarization, then create zip
+        working-directory: desktop
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          arch="${{ matrix.arch }}"
+          app=$(find "release-mac-$arch" -maxdepth 2 -name "Codle.app" -type d | head -n 1)
+          test -n "$app" || { echo "Codle.app not found for $arch"; exit 1; }
+          engine="$app/Contents/Resources/core/codle-core"
+          test -f "$engine" || { echo "Local engine not found at $engine"; exit 1; }
+          echo "Verifying $arch: $app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          xcrun stapler validate "$app"
+          spctl --assess --type execute --verbose=2 "$app"
+          ditto -c -k --keepParent "$app" "release/Codle-0.1.0-mac-$arch.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-macos-${{ matrix.arch }}
+          path: desktop/release/Codle-0.1.0-mac-${{ matrix.arch }}.zip
+          if-no-files-found: error

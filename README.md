@@ -15,7 +15,7 @@ codle/
 ├── cli/                      codle-cli source package
 ├── desktop/                  Electron desktop development build
 ├── web/                      Honest development-status website
-├── extension/                Existing VS Code extension prototype
+├── extension/                VS Code extension (uses the desktop local engine)
 └── docs/                     Architecture, audit and build status
 ```
 
@@ -28,7 +28,7 @@ codle/
 - SQL migration scanning for tables, columns, primary keys, foreign keys, indexes and relationships, plus table search.
 - Web `/login`, `/auth/callback` and `/dashboard` routes for GitHub sign-in, repository scanning, findings and schema search.
 - Profile update and account deletion through the authenticated API.
-- VS Code diagnostics in the Problems panel, code actions, hover repair previews and a compiled workspace scan command.
+- VS Code diagnostics in the Problems panel, code actions, hover repair previews and a compiled workspace scan command, backed by the desktop app's local engine.
 - Repair previews with a line-level diff.
 - Refusal of unsafe fragment, missing-import and note-only patches.
 - Backup, atomic write, syntax verification and restore on failure.
@@ -38,7 +38,7 @@ codle/
   API keys. Rules and repairs still work with no AI provider.
 - PostgreSQL schema with RLS and indexes in `backend/app/schema_postgres.py`,
   applied by the API on first use.
-- Desktop onboarding, findings, repair preview, extension list and BYOK settings.
+- Desktop onboarding, findings, repair preview, **Open in VS Code / Cursor**, extension list and BYOK settings.
 
 ## What is blocked
 
@@ -46,7 +46,7 @@ codle/
 - Vercel deployment: `vercel.json` is written but no deployment was made and verified from this workspace.
 - Full GitHub approval by a real user: the device and redirect flows exist and were tested up to the approval step, but no approval was completed in this workspace.
 - Live PostgreSQL schema inspection of a user database: SQL migration parsing exists; no user database connection was tested.
-- VS Code extension runtime test: no VS Code extension host is installed; only TypeScript compilation was run.
+- VS Code extension runtime: the extension passes a real VS Code 1.151.0 extension-host test on Linux (headless) against the desktop engine. Windows, macOS and Cursor were not tested. Real VS Code and Cursor launch from the desktop buttons was tested with stand-in commands, not real editors.
 - Live paid AI request: no Gemini, OpenAI or xAI key. A local model works without a key; a stub-server test proves the code path.
 - Signed Windows installer, macOS package and auto-update.
 - npm publication of `codle-cli`.
