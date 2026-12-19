@@ -17,10 +17,9 @@ os.environ.setdefault("CODLE_ENV", "development")
 os.environ.setdefault("CODLE_SECRET_KEY", "test-secret-for-codle-not-production")
 # The redirect contract below expects the local default origin. Clear ambient
 # deployment values so the test means the same thing on a configured machine.
-os.environ.setdefault("CODLE_WEB_URL", "http://localhost:5173")
-os.environ.setdefault(
-    "CODLE_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"
-)
+os.environ["CODLE_WEB_URL"] = "http://localhost:5173"
+os.environ["CODLE_CORS_ORIGINS"] = "http://localhost:5173,http://127.0.0.1:5173"
+os.environ.pop("CODLE_GITHUB_REDIRECT_URI", None)
 
 from fastapi.testclient import TestClient
 

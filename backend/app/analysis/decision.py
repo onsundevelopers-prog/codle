@@ -11,7 +11,7 @@ import heapq
 import itertools
 from dataclasses import dataclass
 
-from app.models import CodeIssue
+from app.models import CodeIssue, SolutionOption
 
 
 @dataclass(frozen=True)
@@ -147,11 +147,199 @@ def a_star_plan(initial_risk: float, actions: tuple[Action, ...]) -> list[Action
     return []
 
 
+def _opt(
+    title: str,
+    summary: str,
+    pros: list[str],
+    cons: list[str],
+    effort: str = "small",
+    recommended: bool = False,
+) -> SolutionOption:
+    return SolutionOption(
+        title=title,
+        summary=summary,
+        pros=pros,
+        cons=cons,
+        effort=effort,  # type: ignore[arg-type]
+        recommended=recommended,
+    )
+
+
+SOLUTIONS: dict[str, list[SolutionOption]] = {
+    "secret-hardcoded": [
+        _opt(
+            "Read the value from an environment variable",
+            "Replace the literal with os.environ/config lookup and set the value in your local .env and deploy settings.",
+            ["Smallest change", "Keeps secrets out of source"],
+            ["Every environment needs the variable set", "Existing copies in git history still need rotation"],
+            "small",
+            True,
+        ),
+        _opt(
+            "Rotate the credential and use a secret manager",
+            "Issue a new credential, store it in a managed secret store, and revoke the old one.",
+            ["Strongest protection", "Auditable access and rotation"],
+            ["Extra service to configure", "More moving parts for local development"],
+            "medium",
+        ),
+        _opt(
+            "Purge the secret from git history",
+            "Rewrite history with a tool such as git-filter-repo after rotating the key.",
+            ["Removes the exposed value from old commits"],
+            ["Rewrites shared history", "Must be coordinated with collaborators"],
+            "large",
+        ),
+    ],
+    "sql-injection": [
+        _opt(
+            "Use a parameterized query",
+            "Pass values as query parameters instead of building the SQL string with f-strings.",
+            ["Fixes the root cause", "Works with every common database driver"],
+            ["Some dynamic identifiers (table or column names) still need an allowlist"],
+            "small",
+            True,
+        ),
+        _opt(
+            "Use an ORM or query builder",
+            "Express the lookup through an ORM that binds values for you.",
+            ["Less hand-written SQL", "Easier to test and compose"],
+            ["Adds a dependency and learning curve"],
+            "medium",
+        ),
+        _opt(
+            "Allowlist input plus bound parameters",
+            "Validate the shape of the input, then bind it as a parameter.",
+            ["Defense in depth", "Clear rejection of bad input"],
+            ["Validation rules must be maintained"],
+            "medium",
+        ),
+    ],
+    "eval-usage": [
+        _opt(
+            "Use ast.literal_eval or a real parser",
+            "Parse literals or structured input with a parser instead of executing it.",
+            ["Removes code execution", "Close to a drop-in fix for literals"],
+            ["Does not parse arbitrary expressions"],
+            "small",
+            True,
+        ),
+        _opt(
+            "Validate input with a schema before handling it",
+            "Use JSON or a schema validator and handle only known fields.",
+            ["Explicit contract", "Clear error messages"],
+            ["Requires a schema definition"],
+            "medium",
+        ),
+    ],
+    "empty-catch": [
+        _opt(
+            "Log the exception and re-raise when unsure",
+            "Record the error with context; re-raise unless the failure can be handled.",
+            ["Failures become visible", "Keeps the original stack trace"],
+            ["May surface errors that were hidden on purpose"],
+            "small",
+            True,
+        ),
+        _opt(
+            "Handle the failure explicitly",
+            "Return a safe fallback or user-facing error for the expected exception.",
+            ["Graceful behavior for users"],
+            ["Needs a product decision for the failure case"],
+            "small",
+        ),
+    ],
+    "sync-in-async": [
+        _opt(
+            "Swap the blocking call for its async equivalent",
+            "Use asyncio.sleep, httpx.AsyncClient or aiofiles inside async functions.",
+            ["Keeps the event loop free", "Best throughput"],
+            ["Library APIs differ from the sync versions"],
+            "small",
+            True,
+        ),
+        _opt(
+            "Offload the blocking call with asyncio.to_thread",
+            "Run the synchronous call in a worker thread.",
+            ["Works with libraries that have no async API"],
+            ["Adds thread overhead and still needs a bounded executor"],
+            "small",
+        ),
+    ],
+    "console-log": [
+        _opt(
+            "Remove the debug statement",
+            "Delete the console call or replace it with a debugger breakpoint.",
+            ["No noise or leaked values in production", "Zero cost"],
+            ["You lose the message if it was still needed"],
+            "small",
+            True,
+        ),
+        _opt(
+            "Use a leveled logger",
+            "Replace console calls with the project logger at debug level.",
+            ["Can be enabled per environment", "Consistent log handling"],
+            ["Adds logger setup if the project has none"],
+            "small",
+        ),
+    ],
+    "var-single-letter": [
+        _opt(
+            "Rename to a descriptive identifier",
+            "Use a short name that says what the value holds, such as user_count or index.",
+            ["Readable without a comment", "Safe local change"],
+            ["Avoid loop conventions such as i or x only when the scope is tiny"],
+            "small",
+            True,
+        )
+    ],
+    "nested-loop": [
+        _opt(
+            "Replace the inner loop with a set or dict lookup",
+            "Build a lookup table once and check membership in O(1).",
+            ["Usually O(n²) to O(n)", "Simple to test"],
+            ["Uses extra memory for the lookup"],
+            "small",
+            True,
+        ),
+        _opt(
+            "Break early or sort and merge",
+            "Stop as soon as a match is found, or use sorting and two pointers.",
+            ["No extra data structure for small inputs"],
+            ["Worst case stays quadratic"],
+            "small",
+        ),
+    ],
+}
+
+
 def enrich(issue: CodeIssue) -> None:
-    """Attach the A*-derived best action plan to an issue in place."""
+    """Attach the A*-derived best action plan and solution trade-offs in place."""
     plan = ACTION_PLANS.get(issue.rule_id, DEFAULT_PLAN)
     risk = RISK_BY_SEVERITY.get(issue.severity.value, 5.0)
     path = a_star_plan(risk, plan)
     if path:
         issue.best_action = path[0].name
         issue.action_steps = [action.name for action in path]
+
+    options = SOLUTIONS.get(issue.rule_id)
+    if options:
+        issue.solutions = [option.model_copy() for option in options]
+    else:
+        suggested = issue.suggested_fix or "Review the finding in context and apply the smallest safe change."
+        issue.solutions = [
+            _opt(
+                suggested,
+                issue.best_action or suggested,
+                ["Targets the reported line", "Can be reviewed before applying"],
+                ["Review surrounding context; automated rules can miss edge cases"],
+                "small",
+                True,
+            ),
+            _opt(
+                "Inspect the surrounding code manually",
+                "Open the file and check callers, tests and the data flow before editing.",
+                ["Catches context the rule cannot see"],
+                ["Takes more developer time"],
+                "small",
+            ),
+        ]

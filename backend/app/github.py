@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import io
+import logging
 import secrets
 import tarfile
 import time
@@ -19,6 +20,9 @@ from app.analysis.service import analyze_code
 from app.config import settings
 from app.crypto import SecretError, decrypt_secret, encrypt_secret
 from app.models import AnalyzeRequest
+from app.repo_graph import build_repo_graph, is_sensitive_source_path
+
+logger = logging.getLogger("codle.github")
 
 GITHUB_API = "https://api.github.com"
 GITHUB_AUTHORIZE = "https://github.com/login/oauth/authorize"
@@ -425,7 +429,8 @@ def _language_for(path: str) -> str | None:
 def _skip_path(path: str) -> bool:
     parts = path.split("/")
     return (
-        any(p in {"node_modules", "vendor", "dist", "build", ".git", "__pycache__"} for p in parts)
+        is_sensitive_source_path(path)
+        or any(p in {"node_modules", "vendor", "dist", "build", ".git", "__pycache__"} for p in parts)
         or path.lower().endswith((".lock", ".min.js", ".map", ".png", ".jpg", ".jpeg", ".gif", ".pdf", ".zip"))
     )
 
@@ -471,8 +476,20 @@ def _finding(path: str, issue: Any, content: str = "") -> dict[str, Any]:
         "impact": (issue.impact or "")[:1000],
         "suggested_fix": (issue.suggested_fix or "")[:1000],
         "best_action": (issue.best_action or "")[:600],
+        "solutions": [option.model_dump() for option in (issue.solutions or [])],
         "fingerprint": fingerprint,
     }
+
+
+def _store_graph(scan_id: str, sources: list[dict[str, str]], findings: list[dict[str, Any]]) -> None:
+    """Build and save the repository graph. A graph failure must not lose the scan."""
+    try:
+        graph = build_repo_graph(sources, findings)
+        store.save_repo_graph(scan_id, graph)
+    except Exception as exc:
+        logger.warning(
+            "Repository graph failed for scan %s: %s: %s", scan_id, type(exc).__name__, exc
+        )
 
 
 async def _analyze_source(
@@ -561,6 +578,7 @@ async def _scan_archive(
             )
         findings: list[dict[str, Any]] = []
         errors: list[str] = [fallback_reason]
+        sources: list[dict[str, str]] = []
         analyzed = 0
         skipped = 0
         bytes_read = 0
@@ -607,9 +625,11 @@ async def _scan_archive(
                     skipped += 1
                     continue
                 bytes_read += len(raw)
+                sources.append({"path": path, "language": language, "content": content})
                 if await _analyze_source(scan_id, path, language, content, findings, errors):
                     analyzed += 1
         store.add_findings(scan_id, findings)
+        _store_graph(scan_id, sources, findings)
         store.finish_scan(
             scan_id,
             status="partial" if truncated else "complete",
@@ -724,6 +744,7 @@ async def scan_repository(
             truncation_reason = truncation_reason or f"Stopped after {MAX_FILES} files."
         findings: list[dict[str, Any]] = []
         errors: list[str] = []
+        sources: list[dict[str, str]] = []
         analyzed = 0
         bytes_read = 0
         for item in entries:
@@ -775,9 +796,11 @@ async def scan_repository(
                 )
                 break
             bytes_read += len(encoded)
+            sources.append({"path": path, "language": language, "content": content})
             if await _analyze_source(scan_id, path, language, content, findings, errors):
                 analyzed += 1
         store.add_findings(scan_id, findings)
+        _store_graph(scan_id, sources, findings)
         store.finish_scan(
             scan_id,
             status="partial" if truncated else "complete",
@@ -802,3 +825,68 @@ async def scan_repository(
         if isinstance(exc, GitHubError):
             raise
         raise GitHubError(502, "The repository scan failed. The scan was recorded as failed.") from exc
+
+
+async def fetch_source_file(
+    user_id: str, owner: str, repo: str, path: str, ref: str | None = None
+) -> dict[str, Any]:
+    """Read one repository file for the visual workspace code viewer.
+
+    Uses the connected token when available. Public repositories fall back to
+    raw.githubusercontent.com so a quota-limited API does not hide the file.
+    Size is capped at 300 KB.
+    """
+    max_bytes = 300_000
+    branch = ref or "HEAD"
+    token: str | None = None
+    try:
+        token = connection_token(user_id)
+    except GitHubError:
+        token = None
+    raw: bytes | None = None
+    html_url = f"https://github.com/{quote(owner)}/{quote(repo)}/blob/{quote(branch, safe='')}/{quote(path, safe='/')}"
+    api_error: GitHubError | None = None
+    if token:
+        try:
+            data = await _get_json(
+                f"/repos/{quote(owner)}/{quote(repo)}/contents/{quote(path, safe='/')}?ref={quote(branch, safe='')}",
+                token,
+            )
+            if isinstance(data, dict) and data.get("type") == "file":
+                if data.get("encoding") == "base64" and data.get("content"):
+                    raw = base64.b64decode(data["content"])
+                html_url = data.get("html_url") or html_url
+            elif isinstance(data, list):
+                raise GitHubError(400, "That path is a directory, not a file.")
+        except (GitHubError, ValueError) as exc:
+            api_error = exc if isinstance(exc, GitHubError) else None
+    if raw is None:
+        url = (
+            f"https://raw.githubusercontent.com/{quote(owner)}/{quote(repo)}/"
+            f"{quote(branch, safe='')}/{quote(path, safe='/')}"
+        )
+        try:
+            async with httpx.AsyncClient(
+                follow_redirects=True, timeout=httpx.Timeout(20, read=30)
+            ) as client:
+                response = await client.get(url, headers={"User-Agent": "Codle/0.1"})
+        except httpx.HTTPError as exc:
+            raise GitHubError(502, "GitHub could not be reached to read the file.") from exc
+        if response.status_code >= 400:
+            if api_error is not None:
+                raise api_error
+            raise _error_for_response(response, "reading the file")
+        raw = response.content
+    truncated = len(raw) > max_bytes
+    raw = raw[:max_bytes]
+    if b"\x00" in raw:
+        raise GitHubError(415, "That file is binary and cannot be shown here.")
+    content = raw.decode("utf-8", errors="replace")
+    return {
+        "path": path,
+        "content": content,
+        "size": len(content.encode("utf-8", "replace")),
+        "truncated": truncated,
+        "html_url": html_url,
+        "language": _language_for(path) or "",
+    }

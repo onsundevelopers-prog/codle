@@ -12,13 +12,20 @@ type Build = {
 };
 
 const BUILDS: Build[] = [
-  { id: "win", name: "Windows", hint: "10 and 11 · 64-bit · .zip", size: "110 MB", file: "Codle-0.1.0-win-x64.zip" },
-  { id: "mac-arm64", name: "macOS", hint: "Apple silicon · .zip", size: "94 MB", file: "Codle-0.1.0-mac-arm64.zip" },
-  { id: "mac-x64", name: "macOS", hint: "Intel · .zip", size: "98 MB", file: "Codle-0.1.0-mac-x64.zip" },
+  { id: "win", name: "Windows", hint: "10 and 11 · 64-bit · unzip first", size: "110 MB", file: "Codle-0.1.0-win-x64.zip" },
+  { id: "mac-arm64", name: "macOS", hint: "Apple silicon · unzip first", size: "94 MB", file: "Codle-0.1.0-mac-arm64.zip" },
+  { id: "mac-x64", name: "macOS", hint: "Intel · unzip first", size: "98 MB", file: "Codle-0.1.0-mac-x64.zip" },
   { id: "linux", name: "Linux", hint: "64-bit · AppImage", size: "103 MB", file: "Codle-0.1.0.AppImage" },
-  { id: "vscode", name: "VS Code extension", hint: ".vsix · VS Code 1.85 or newer", size: "25 KB", file: "codle-0.1.0.vsix" },
+  { id: "vscode", name: "VS Code / Cursor extension", hint: ".vsix · inline findings and Quick Fix", size: "25 KB", file: "codle-0.1.0.vsix" },
   { id: "cli", name: "Command line", hint: "Node.js 20+ · npm package (.tgz)", size: "13 KB", file: "codle-cli-0.1.0.tgz" },
 ];
+
+function osLabel(id: string | null): string | null {
+  if (id === "win") return "Windows";
+  if (id === "linux") return "Linux";
+  if (id === "mac-arm64" || id === "mac-x64") return "macOS";
+  return null;
+}
 
 function detectBuild(): string | null {
   if (typeof navigator === "undefined") return null;
@@ -57,6 +64,7 @@ export function DownloadMenu() {
   const panelRef = useRef<HTMLDivElement>(null);
   const panelId = useId();
   const forThisDevice = useMemo(detectBuild, []);
+  const forThisOs = osLabel(forThisDevice);
 
   useEffect(() => {
     if (!open) return;
@@ -107,7 +115,7 @@ export function DownloadMenu() {
         aria-controls={panelId}
         onClick={() => setOpen((value) => !value)}
       >
-        Download now
+        {forThisOs ? `Download for ${forThisOs}` : "Download now"}
         <Chevron />
       </button>
 
@@ -144,8 +152,9 @@ export function DownloadMenu() {
           </ul>
 
           <p className="dl-panel-foot">
-            Unsigned test builds. On Windows and macOS, unzip the file first. On macOS, right-click
-            Codle.app and choose Open.{" "}
+            Unsigned test builds. Windows: unzip, then run Codle.exe (More info → Run anyway if
+            SmartScreen appears). macOS: unzip, then right-click Codle.app and choose Open. The VS
+            Code / Cursor extension uses the local engine in the Codle desktop app today.{" "}
             <a href={`${DOWNLOADS}SHA256SUMS.txt`} target="_blank" rel="noreferrer">
               SHA-256 checksums
             </a>

@@ -7,7 +7,8 @@ from fastapi.responses import JSONResponse
 
 from app import store
 from app.config import settings
-from app.routers import ai, analyze, assistant, auth, github, schema, status
+from app.routers import ai, analyze, assistant, auth, github, schema, status, workspaces
+from app.workspace import WorkspaceError
 
 logger = logging.getLogger("codle.api")
 
@@ -120,6 +121,11 @@ if configured:
     app.include_router(github.router, prefix="/api/v1")
     app.include_router(schema.router, prefix="/api/v1")
     app.include_router(status.router, prefix="/api/v1")
+    app.include_router(workspaces.router, prefix="/api/v1")
+
+    @app.exception_handler(WorkspaceError)
+    async def workspace_error(request: Request, exc: WorkspaceError):
+        return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
 
     @app.exception_handler(Exception)
     async def unhandled_error(request: Request, exc: Exception):

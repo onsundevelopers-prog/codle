@@ -1,0 +1,610 @@
+/* Codle visual workspace.
+   Identity: Codle dark green, white text and green signal.
+   Rhythm: Resend spacing scale (4/8/16/24/32), radius max 8px, weights 400/500. */
+
+.wpc {
+  --wpc-bg: #050807;
+  --wpc-panel: #0a0f0d;
+  --wpc-panel-2: #0e1512;
+  --wpc-panel-3: #121b17;
+  --wpc-line: #1e2a24;
+  --wpc-line-strong: #2f4038;
+  --wpc-text: #f4f7f5;
+  --wpc-muted: #93a29b;
+  --wpc-faint: #6b7b73;
+  --wpc-green: #00c16a;
+  --wpc-green-soft: rgba(0, 193, 106, 0.12);
+  --wpc-amber: #f59e0b;
+  --wpc-red: #ff5a5a;
+  --wpc-blue: #8bd3ff;
+  --wpc-purple: #a78bfa;
+
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--wpc-bg);
+  color: var(--wpc-text);
+  font-family: Geist, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+.wpc *,
+.wpc *::before,
+.wpc *::after {
+  box-sizing: border-box;
+}
+
+.wpc :where(button, input, textarea, select, a):focus-visible {
+  outline: 2px solid var(--wpc-green);
+  outline-offset: 2px;
+}
+
+.wpc code,
+.wpc pre {
+  font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 400;
+}
+
+.wpc button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.wpc button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.wpc h1,
+.wpc h2,
+.wpc h3,
+.wpc p {
+  margin: 0;
+}
+
+.wpc-eyebrow {
+  font-family: "Geist Mono", ui-monospace, monospace;
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--wpc-muted);
+}
+
+.wpc-vr {
+  width: 1px;
+  height: 20px;
+  flex: none;
+  background: var(--wpc-line);
+}
+
+/* Buttons ----------------------------------------------------------------- */
+
+.wpc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 16px;
+  border: 1px solid var(--wpc-line-strong);
+  border-radius: 6px;
+  background: var(--wpc-panel-2);
+  color: var(--wpc-text);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  text-decoration: none;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.wpc-btn:hover:not(:disabled) {
+  border-color: #42584e;
+  background: var(--wpc-panel-3);
+}
+
+.wpc-btn--sm {
+  height: 28px;
+  padding: 0 8px;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.wpc-btn--ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--wpc-muted);
+  padding: 0 8px;
+}
+
+.wpc-btn--ghost:hover:not(:disabled) {
+  background: var(--wpc-panel-2);
+  border-color: var(--wpc-line);
+  color: var(--wpc-text);
+}
+
+.wpc-btn--primary {
+  border-color: var(--wpc-green);
+  background: var(--wpc-green);
+  color: #03140c;
+}
+
+.wpc-btn--primary:hover:not(:disabled) {
+  border-color: #16d27c;
+  background: #16d27c;
+  color: #03140c;
+}
+
+.wpc-btn--danger {
+  border-color: rgba(255, 90, 90, 0.35);
+  color: #ff9c9c;
+  background: rgba(255, 90, 90, 0.06);
+}
+
+.wpc-btn--danger:hover:not(:disabled) {
+  border-color: rgba(255, 90, 90, 0.6);
+  background: rgba(255, 90, 90, 0.12);
+}
+
+.wpc-btn.is-active {
+  border-color: var(--wpc-green);
+  background: var(--wpc-green-soft);
+  color: #9af7d4;
+}
+
+.wpc-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--wpc-muted);
+}
+
+.wpc-icon-btn:hover:not(:disabled),
+.wpc-icon-btn.is-active {
+  border-color: var(--wpc-line-strong);
+  background: var(--wpc-panel-2);
+  color: var(--wpc-text);
+}
+
+.wpc-spin {
+  width: 12px;
+  height: 12px;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  border-top-color: var(--wpc-green);
+  border-radius: 50%;
+  animation: wpc-spin 0.8s linear infinite;
+}
+
+@keyframes wpc-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Top bar ----------------------------------------------------------------- */
+
+.wpc-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  height: 56px;
+  flex: none;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--wpc-line);
+  background: var(--wpc-panel);
+}
+
+.wpc-topbar-left,
+.wpc-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wpc-topbar-left {
+  flex: 1;
+}
+
+.wpc-topbar-right {
+  flex: none;
+}
+
+.wpc-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--wpc-green);
+}
+
+.wpc-name {
+  color: var(--wpc-text);
+  font-size: 16px;
+  font-weight: 500;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wpc-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--wpc-line-strong);
+  border-radius: 4px;
+  background: var(--wpc-panel-2);
+  color: var(--wpc-muted);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.wpc-sub {
+  color: var(--wpc-faint);
+  font-family: "Geist Mono", ui-monospace, monospace;
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.wpc-save {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: 8px;
+  color: var(--wpc-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.wpc-save--saved {
+  color: #9af7d4;
+}
+
+.wpc-save--error {
+  color: #ff9c9c;
+}
+
+/* Banners ----------------------------------------------------------------- */
+
+.wpc-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--wpc-line);
+  font-size: 13px;
+}
+
+.wpc-banner > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.wpc-banner--error {
+  background: rgba(255, 90, 90, 0.09);
+  color: #ffb4b4;
+  border-bottom-color: rgba(255, 90, 90, 0.3);
+}
+
+.wpc-banner--ok {
+  background: var(--wpc-green-soft);
+  color: #a6f5d5;
+  border-bottom-color: rgba(0, 193, 106, 0.3);
+}
+
+/* Board tabs -------------------------------------------------------------- */
+
+.wpc-boardbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex: none;
+  height: 44px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--wpc-line);
+  background: var(--wpc-bg);
+}
+
+.wpc-board-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  min-width: 0;
+  height: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.wpc-board-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.wpc-board-tab,
+.wpc-board-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 100%;
+  padding: 0 8px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--wpc-muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.wpc-board-tab:hover {
+  color: var(--wpc-text);
+}
+
+.wpc-board-tab.is-active {
+  color: var(--wpc-text);
+  border-bottom-color: var(--wpc-green);
+  font-weight: 500;
+}
+
+.wpc-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--wpc-panel-2);
+  color: var(--wpc-muted);
+  font-family: "Geist Mono", ui-monospace, monospace;
+  font-size: 10px;
+}
+
+.wpc-board-add {
+  color: var(--wpc-faint);
+  border-bottom: 0;
+  gap: 4px;
+  padding: 0 8px;
+}
+
+.wpc-board-add:hover {
+  color: var(--wpc-green);
+}
+
+.wpc-board-meta {
+  flex: none;
+  color: var(--wpc-faint);
+  font-family: "Geist Mono", ui-monospace, monospace;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+/* Toolbar ----------------------------------------------------------------- */
+
+.wpc-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  min-height: 44px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--wpc-line);
+  background: var(--wpc-panel);
+}
+
+.wpc-tool-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.wpc-tool-spacer {
+  flex: 1;
+  min-width: 8px;
+}
+
+.wpc-search {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  width: 220px;
+  max-width: 32vw;
+  padding: 0 8px;
+  border: 1px solid var(--wpc-line-strong);
+  border-radius: 6px;
+  background: var(--wpc-panel-2);
+  color: var(--wpc-muted);
+}
+
+.wpc-search:focus-within {
+  border-color: var(--wpc-green);
+}
+
+.wpc-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--wpc-text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.wpc-search input::placeholder {
+  color: var(--wpc-faint);
+}
+
+.wpc-search-count {
+  font-family: "Geist Mono", ui-monospace, monospace;
+  font-size: 11px;
+  color: var(--wpc-muted);
+}
+
+.wpc-connect-hint {
+  color: #9af7d4;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.wpc-zoom {
+  min-width: 44px;
+  text-align: center;
+  color: var(--wpc-muted);
+  font-family: "Geist Mono", ui-monospace, monospace;
+  font-size: 11px;
+}
+
+/* State and status pills -------------------------------------------------- */
+
+.wpc-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--wpc-faint);
+}
+
+.wpc-dot--ok {
+  background: var(--wpc-green);
+}
+
+.wpc-dot--accent {
+  background: #5be3b0;
+}
+
+.wpc-dot--info {
+  background: var(--wpc-blue);
+}
+
+.wpc-dot--warn {
+  background: var(--wpc-amber);
+}
+
+.wpc-dot--bad {
+  background: var(--wpc-red);
+}
+
+.wpc-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--wpc-line-strong);
+  border-radius: 4px;
+  color: var(--wpc-muted);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.wpc-badge--ghost {
+  border-color: transparent;
+  background: var(--wpc-panel-2);
+}
+
+.wpc-state,
+.wpc-status {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--wpc-line-strong);
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.wpc-state--muted,
+.wpc-status--muted {
+  color: var(--wpc-muted);
+}
+
+.wpc-state--ok,
+.wpc-status--ok {
+  border-color: rgba(0, 193, 106, 0.4);
+  background: var(--wpc-green-soft);
+  color: #8ff3c8;
+}
+
+.wpc-state--accent {
+  border-color: rgba(91, 227, 176, 0.35);
+  background: rgba(91, 227, 176, 0.08);
+  color: #a6f5d5;
+}
+
+.wpc-state--info,
+.wpc-status--info {
+  border-color: rgba(139, 211, 255, 0.35);
+  background: rgba(139, 211, 255, 0.08);
+  color: var(--wpc-blue);
+}
+
+.wpc-state--warn,
+.wpc-status--warn {
+  border-color: rgba(245, 158, 11, 0.4);
+  background: rgba(245, 158, 11, 0.1);
+  color: #f8c266;
+}
+
+.wpc-state--bad,
+.wpc-status--bad {
+  border-color: rgba(255, 90, 90, 0.4);
+  background: rgba(255, 90, 90, 0.1);
+  color: #ff9c9c;
+}
+
+/* Loading and error screens ---------------------------------------------- */
+
+.wpc-center {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 32px;
+  text-align: center;
+}
+
+.wpc-center h1 {
+  font-size: 24px;
+  font-weight: 500;
+}
+
+.wpc-center p {
+  max-width: 480px;
+  color: var(--wpc-muted);
+}
+
+.wpc-center-actions {
+  display: flex;
+  gap: 8px;
+}

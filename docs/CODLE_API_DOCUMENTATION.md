@@ -117,7 +117,7 @@ Errors:
 ### Scan history
 
 - `GET /github/scans` returns the user's scans.
-- `GET /github/scans/{id}` returns one owned scan with findings.
+- `GET /github/scans/{id}` returns one owned scan with findings. Each finding includes `solutions`: a list of `{title, summary, pros, cons, effort, recommended}` options when trade-offs exist for that rule. `graph_available` is `true` when a repository graph is stored for the scan.
 - Another user's ID returns `404`.
 
 ## Schema and tables
@@ -214,6 +214,35 @@ Returns `{ "valid": true|false, "error": "..." }`.
 
 Accepts the failed fix context and returns a verified replacement when one is
 available. It does not write files.
+
+## Visual workspace
+
+Workspace routes build an editable map from a scan graph. All routes need a signed-in user (Bearer JWT), the desktop local token in local mode, or the development bypass. Workspace updates use optimistic versioning.
+
+| Method | Path | Body | Returns |
+| --- | --- | --- | --- |
+| GET | `/api/v1/workspaces` | – | `{workspaces: [...]}` summaries with board, card, out-of-sync and open-proposal counts |
+| POST | `/api/v1/workspaces` | `{scan_id, name?}` | Workspace with `document`, `version`, `proposals`, `snapshots`, `stats`, `frameworks` |
+| POST | `/api/v1/workspaces/local` | `{root_path, name?}` | Local-folder workspace; desktop local token in local mode only |
+| GET | `/api/v1/workspaces/{id}` | – | Workspace payload |
+| PUT | `/api/v1/workspaces/{id}` | `{expected_version, title?, boards, removed?}` | Updated workspace; `409` on version conflict |
+| DELETE | `/api/v1/workspaces/{id}` | – | `{deleted: true}` |
+| POST | `/api/v1/workspaces/{id}/rescan` | optional `{ref?}` | `{workspace, rescan}` with added, updated, missing, restored, conflict, user-card and connector counts |
+| POST | `/api/v1/workspaces/{id}/proposals` | `{intent, title?, description, card_ids?}` | `{proposal, workspace}`; status `ready`, `needs_ai` or `proposed` |
+| GET | `/api/v1/workspaces/{id}/proposals` | – | `{proposals: [...]}` |
+| GET | `/api/v1/workspaces/{id}/proposals/{proposal_id}` | – | `{proposal}` |
+| POST | `/api/v1/workspaces/{id}/proposals/{proposal_id}/apply` | `{confirm: true}` | `{proposal, workspace, files, backups, syntax_checked, content_checked, graph_warning}`; local workspaces in local mode only |
+| GET | `/api/v1/workspaces/{id}/proposals/{proposal_id}/patch` | – | `text/x-patch` download `codle-<id>.patch` |
+| GET | `/api/v1/workspaces/{id}/source?path=...&line=...` | – | Confined source file text with metadata |
+
+Notes:
+
+- `intent` is `auto`, `documentation`, `architecture` or `implementation`.
+- Proposals always include impact analysis, risks, steps and a `docs/ARCHITECTURE.md` diff between the markers. Implementation diffs need a configured AI provider; without one the proposal status is `needs_ai` and no code diff is invented.
+- GitHub maps return `409` on apply with a patch hint. Local apply checks the confirmed flag and path safety, runs syntax checks where supported (Python, JS/TS, CSS/HTML, JSON), writes backups under the system temp folder (`codle-backups/<workspace>/<proposal>`) with owner-only permissions, checks written content, and rolls back on failure. It keeps the existing file mode and CRLF or LF newline style. Markdown and other unsupported files get a content check only. If the map refresh fails after files are written, `graph_warning` is set and the proposal summary includes the warning.
+- Only the desktop local token can create local-folder workspaces while `CODLE_LOCAL_MODE=true`. Applied cards and links leave the pending change set; editing them again returns them to pending.
+- Source reads reject paths outside the workspace, files above the size limit, and sensitive paths such as `.env*`, `.ssh`/`.git` folders and key files (`.pem`, `.key`, `id_rsa`). The local graph stores env variable names only, never values.
+- Rescan uses the saved branch. A changed branch needs a new scan.
 
 ## Limits and errors
 

@@ -9,18 +9,72 @@ from app.local_auth import LOCAL_USER_ID, resolve_request_user
 from app.models import (
     AnalyzeRequest,
     AnalyzeResponse,
+    DemoAnalyzeRequest,
     RepairRequest,
     RepairResponse,
     VerifyRequest,
     VerifyResponse,
 )
-from app.rate_limit import check_analyze_limits
+from app.rate_limit import check_analyze_limits, check_device_limits, client_ip
 
 router = APIRouter(prefix="/analyze", tags=["analyze"])
+
+# Public demo limits. The rules are cheap (a few ms), but the endpoint needs
+# a hard bound so a script cannot use it as free compute.
+DEMO_MAX_CHARS = 20_000
+DEMO_MAX_LINES = 500
+DEMO_HOURLY_LIMIT = 60
+DEMO_LANGUAGE_EXT = {
+    "python": "py",
+    "javascript": "js",
+    "typescript": "ts",
+    "html": "html",
+    "css": "css",
+    "json": "json",
+}
 
 
 def _resolve_user(authorization: str = Header(default="")):
     return resolve_request_user(authorization)
+
+
+@router.post("/demo", response_model=AnalyzeResponse)
+async def analyze_demo(request: DemoAnalyzeRequest, http_request: Request):
+    """Run rules only on a pasted snippet. No sign-in, no AI, no storage."""
+    language = request.language.strip().lower()
+    ext = DEMO_LANGUAGE_EXT.get(language)
+    if not ext:
+        raise HTTPException(
+            status_code=422,
+            detail="The demo supports Python, JavaScript, TypeScript, HTML, CSS and JSON.",
+        )
+    content = request.content
+    if len(content) > DEMO_MAX_CHARS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"The demo accepts up to {DEMO_MAX_CHARS:,} characters per check.",
+        )
+    if content.count("\n") + 1 > DEMO_MAX_LINES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"The demo accepts up to {DEMO_MAX_LINES} lines per check.",
+        )
+    check_device_limits(
+        "demo-analyze",
+        client_ip(http_request),
+        limit=DEMO_HOURLY_LIMIT,
+        window_seconds=3600,
+        detail=(
+            f"Demo limit reached ({DEMO_HOURLY_LIMIT} checks per hour). "
+            "Try again later, or download Codle to run checks locally."
+        ),
+    )
+    analyze_request = AnalyzeRequest(
+        file_path=f"demo.{ext}",
+        language=language,
+        content=content,
+    )
+    return await analyze_code(analyze_request, use_ai=False, ai=None)
 
 
 @router.post("", response_model=AnalyzeResponse)

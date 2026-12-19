@@ -2,17 +2,19 @@
 
 ## Hosted schema (PostgreSQL)
 
-The canonical schema is `backend/app/schema_postgres.py`: nine tables, owner
-foreign keys, indexes, and Row Level Security enabled with no policy. The API
-applies it on first use. To apply or inspect it by hand:
+The canonical schema is `backend/app/schema_postgres.py` (`SCHEMA_VERSION = 3`):
+fourteen tables including `schema_migrations`, owner foreign keys, indexes, and
+Row Level Security enabled with no policy. The API applies it on first use and
+re-applies the idempotent statements when the stored version is older. To apply or inspect it by hand:
 
 ```bash
 backend/.venv/bin/python -m app.schema_postgres | psql "$CODLE_DATABASE_URL"
 ```
 
 The schema was applied by `backend/test_postgres_backend.py` to a throwaway
-local PostgreSQL server, including a non-owner role that reads zero rows and
-cannot insert. It has **not** been applied to a hosted Supabase project.
+local PostgreSQL server, including a version 3 upgrade, workspace storage
+round-trip, and a non-owner role that reads zero rows and cannot insert. It has
+**not** been applied to a hosted Supabase project.
 
 The older eight-file Supabase-Auth schema is not used and was removed from the
 tree (see `docs/legacy/supabase-auth-schema/README.md`). Do not apply it to the
@@ -34,6 +36,15 @@ database is initialized from `backend/app/store.py`.
 | `schema_scans` | SQL schema scan record | `user_id -> users.id`, cascade delete |
 | `schema_tables` | Tables and columns from DDL | `scan_id -> schema_scans.id`, cascade delete |
 | `schema_relationships` | Foreign-key relationships | `scan_id -> schema_scans.id`, cascade delete |
+| `repo_graphs` | Static repository graph per scan (files, imports, routes, env names, services, tables, issues, findings) | `scan_id -> scans.id`, cascade delete |
+| `workspaces` | Visual map document, graph copy, version and source metadata | `user_id -> users.id`, cascade delete; optional `scan_id -> scans.id` |
+| `workspace_snapshots` | Initial, rescan and proposal-apply snapshots | `workspace_id -> workspaces.id`, cascade delete |
+| `workspace_proposals` | Proposal status, plan, impact analysis, risks and diffs | `workspace_id -> workspaces.id`, cascade delete |
+
+Schema version 3 adds the four workspace tables above and `plan_json` on
+`workspace_proposals`. SQLite backfills missing finding-detail columns on open;
+PostgreSQL re-runs the idempotent DDL list when `schema_migrations` lacks the
+current version.
 
 ### Constraints and indexes
 
@@ -43,6 +54,9 @@ database is initialized from `backend/app/store.py`.
 - `idx_findings_scan` on `findings(scan_id, severity, line)`.
 - `idx_schema_scans_user` on `schema_scans(user_id, started_at)`.
 - `idx_schema_tables_scan` on `schema_tables(scan_id, schema_name, table_name)`.
+- `idx_workspaces_user_updated` on `workspaces(user_id, updated_at DESC)`.
+- `idx_workspace_snapshots_workspace` and `idx_workspace_proposals_workspace`.
+- Workspace updates check `user_id` and `version` in one statement, so stale tabs get a version conflict instead of overwriting.
 - GitHub connection tokens are encrypted before insert.
 - Scan detail queries always include the owner user ID.
 

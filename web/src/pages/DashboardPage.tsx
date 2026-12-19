@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   Database,
   FileSearch,
   GitBranch,
   Home,
   LayoutDashboard,
+  Map as MapIcon,
   RefreshCw,
   Sparkles,
   UserRound,
@@ -32,6 +33,11 @@ import {
   readToken,
   saveToken,
 } from "@/lib/api";
+import {
+  createWorkspaceFromScan,
+  listWorkspaces,
+  type WorkspaceSummary,
+} from "@/lib/workspaces";
 
 type Profile = {
   id: string;
@@ -55,6 +61,15 @@ type Repo = {
   updated_at?: string | null;
 };
 
+type FindingSolution = {
+  title: string;
+  summary: string;
+  pros: string[];
+  cons: string[];
+  effort: string;
+  recommended?: boolean;
+};
+
 type Finding = {
   id?: string;
   rule_id: string;
@@ -69,6 +84,7 @@ type Finding = {
   impact?: string;
   suggested_fix?: string | null;
   best_action?: string | null;
+  solutions?: FindingSolution[];
 };
 
 type Device = {
@@ -89,6 +105,7 @@ type Scan = {
   file_count: number;
   finding_count: number;
   started_at?: string;
+  graph_available?: boolean;
   findings?: Finding[];
 };
 
@@ -163,6 +180,7 @@ function initialFor(name?: string | null, email?: string | null): string {
 
 export function DashboardPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const token = readToken();
   const [profile, setProfile] = useState<Profile | null>(null);
   const [profileName, setProfileName] = useState("");
@@ -180,6 +198,8 @@ export function DashboardPage() {
   const [deletingAccount, setDeletingAccount] = useState(false);
   const [reposLoading, setReposLoading] = useState(false);
   const [openingScanId, setOpeningScanId] = useState<string | null>(null);
+  const [maps, setMaps] = useState<WorkspaceSummary[]>([]);
+  const [openingMapId, setOpeningMapId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -201,17 +221,19 @@ export function DashboardPage() {
     setLoading(true);
     setError(null);
     try {
-      const [me, status, scanHistory, schemaHistory] = await Promise.all([
+      const [me, status, scanHistory, schemaHistory, mapHistory] = await Promise.all([
         api<Profile>("/auth/me", token),
         api<GithubStatus>("/github/status", token),
         api<{ scans: Scan[] }>("/github/scans", token),
         api<{ scans: SchemaScan[] }>("/schema/scans", token),
+        listWorkspaces(token),
       ]);
       setProfile(me);
       setProfileName(me.name);
       setGithub(status);
       setScans(scanHistory.scans);
       setSchemaScans(schemaHistory.scans);
+      setMaps(mapHistory.workspaces);
       const latest = scanHistory.scans[0];
       if (latest) {
         // The scan list omits findings. Load the latest scan detail so the
@@ -262,6 +284,17 @@ export function DashboardPage() {
     // The token is read once when the page opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Links such as /dashboard#ai-settings open the right section.
+  useEffect(() => {
+    if (loading || !profile) return;
+    const hash = location.hash.replace("#", "");
+    if (!hash) return;
+    const timer = window.setTimeout(() => {
+      document.getElementById(hash)?.scrollIntoView({ block: "start" });
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [loading, profile, location.hash]);
 
   async function saveProfile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -449,7 +482,9 @@ export function DashboardPage() {
       setScan(result);
       setScans((current) => [result, ...current.filter((item) => item.id !== result.id)]);
       setNotice(
-        `Scan complete: ${result.file_count} files read and ${result.finding_count} findings stored.`
+        `Scan complete: ${result.file_count} files read and ${result.finding_count} findings stored.${
+          result.graph_available ? " The visual map is ready to open." : ""
+        }`
       );
     } catch (err) {
       setError(errorMessage(err, "The repository scan failed."));
@@ -470,6 +505,31 @@ export function DashboardPage() {
       setError(errorMessage(err, "The scan could not be opened."));
     } finally {
       setOpeningScanId(null);
+    }
+  }
+
+  async function openMapFromScan(scanId: string) {
+    if (!token) return;
+    setOpeningMapId(scanId);
+    setError(null);
+    try {
+      // One map per scan: reuse it when it already exists.
+      const existing = maps.find((item) => item.scan_id === scanId);
+      if (existing) {
+        navigate(`/workspaces/${existing.id}`);
+        return;
+      }
+      const created = await createWorkspaceFromScan(token, scanId);
+      setMaps((current) => [created, ...current]);
+      navigate(`/workspaces/${created.id}`);
+    } catch (err) {
+      if (isUnauthorized(err)) {
+        clearToken();
+        navigate("/login", { replace: true });
+        return;
+      }
+      setError(errorMessage(err, "The visual map could not be created."));
+      setOpeningMapId(null);
     }
   }
 
@@ -533,6 +593,7 @@ export function DashboardPage() {
 
   const sectionNav = [
     { id: "overview", label: "Overview", icon: <LayoutDashboard />, count: null },
+    { id: "maps", label: "Visual maps", icon: <MapIcon />, count: maps.length || null },
     { id: "github-scan", label: "GitHub scans", icon: <GitBranch />, count: scans.length || null },
     {
       id: "scan-detail",
@@ -568,6 +629,7 @@ export function DashboardPage() {
         homeHref="/dashboard"
         items={[
           { label: "Workspace", onClick: () => goToSection("overview") },
+          { label: "Maps", onClick: () => goToSection("maps") },
           { label: "GitHub", onClick: () => goToSection("github-scan") },
           { label: "AI", onClick: () => goToSection("ai-settings") },
           { label: "Schema", onClick: () => goToSection("database-schema") },
@@ -739,6 +801,68 @@ export function DashboardPage() {
                   />
                 </div>
 
+                <GlassPanel id="maps" className="mt-8 scroll-mt-20 p-5 sm:p-6">
+                  <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
+                    <div>
+                      <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-white/50">
+                        Visual map
+                      </p>
+                      <h2 className="mt-1 text-lg font-medium text-white">
+                        Turn a repository scan into an editable map
+                      </h2>
+                      <p className="mt-1 max-w-2xl text-sm leading-relaxed text-neutral-400">
+                        Codle builds boards from real files, imports, routes, env names and SQL
+                        tables. Move cards, add notes and link ideas. Code changes start only from a
+                        reviewed proposal you approve.
+                      </p>
+                    </div>
+                    <ShinyButton
+                      size="sm"
+                      onClick={() => scan && void openMapFromScan(scan.id)}
+                      disabled={!scan?.graph_available || openingMapId === scan?.id}
+                    >
+                      <MapIcon className="size-3.5" />
+                      {openingMapId === scan?.id
+                        ? "Preparing map…"
+                        : scan?.graph_available
+                          ? "Open map for selected scan"
+                          : "Select a new scan first"}
+                    </ShinyButton>
+                  </div>
+                  {maps.length === 0 ? (
+                    <p className="mt-4 text-sm text-white/50">
+                      No visual maps yet. Run a repository scan, then open its map here. Scans made
+                      before the graph update need a fresh scan.
+                    </p>
+                  ) : (
+                    <ul className="mt-4 divide-y divide-white/[0.08] border-y border-white/[0.08]">
+                      {maps.map((item) => (
+                        <li
+                          key={item.id}
+                          className="flex flex-wrap items-center justify-between gap-3 py-3"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-medium text-white">{item.name}</p>
+                            <p className="mt-0.5 text-xs text-white/50">
+                              {item.source === "local" ? "Local folder" : "GitHub"} ·{" "}
+                              {item.board_count ?? 0} boards · {item.card_count ?? 0} cards
+                              {item.out_of_sync_count
+                                ? ` · ${item.out_of_sync_count} out of sync`
+                                : ""}
+                              {item.pending_proposal_count
+                                ? ` · ${item.pending_proposal_count} open proposal${item.pending_proposal_count === 1 ? "" : "s"}`
+                                : ""}
+                            </p>
+                          </div>
+                          <GlassButton size="sm" onClick={() => navigate(`/workspaces/${item.id}`)}>
+                            Open map
+                          </GlassButton>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </GlassPanel>
+
                 <div className="mt-8 grid gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
                   <GlassPanel id="github-scan" className="scroll-mt-20 p-5 sm:p-6">
                     <div className="flex items-start justify-between gap-4">
@@ -860,12 +984,12 @@ export function DashboardPage() {
                       ) : (
                         <ul className="mt-3 space-y-2">
                           {scans.slice(0, 6).map((item) => (
-                            <li key={item.id}>
+                            <li key={item.id} className="flex items-center gap-2">
                               <button
                                 type="button"
                                 onClick={() => void openScan(item.id)}
                                 disabled={openingScanId === item.id}
-                                className="flex w-full items-center justify-between gap-3 rounded-lg border border-white/[0.09] bg-white/[0.025] px-3 py-2.5 text-left text-sm transition-colors hover:border-emerald-300/25 hover:bg-white/[0.055] disabled:opacity-60"
+                                className="flex min-w-0 flex-1 items-center justify-between gap-3 rounded-lg border border-white/[0.09] bg-white/[0.025] px-3 py-2.5 text-left text-sm transition-colors hover:border-emerald-300/25 hover:bg-white/[0.055] disabled:opacity-60"
                               >
                                 <span className="min-w-0 truncate text-neutral-200">
                                   {item.owner}/{item.repo}
@@ -876,6 +1000,18 @@ export function DashboardPage() {
                                     : `${item.finding_count} findings`}
                                 </span>
                               </button>
+                              {item.graph_available && (
+                                <GlassButton
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => void openMapFromScan(item.id)}
+                                  disabled={openingMapId === item.id}
+                                  aria-label={`Open visual map for ${item.owner}/${item.repo}`}
+                                >
+                                  <MapIcon className="size-3.5" />
+                                  {openingMapId === item.id ? "…" : "Map"}
+                                </GlassButton>
+                              )}
                             </li>
                           ))}
                         </ul>
@@ -973,7 +1109,18 @@ export function DashboardPage() {
                   )}
                 </div>
                 {scan && (
-                  <div className="flex gap-2 text-xs">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    {scan.graph_available && (
+                      <GlassButton
+                        size="sm"
+                        variant="signal"
+                        onClick={() => void openMapFromScan(scan.id)}
+                        disabled={openingMapId === scan.id}
+                      >
+                        <MapIcon className="size-3.5" />
+                        {openingMapId === scan.id ? "Preparing map…" : "Open visual map"}
+                      </GlassButton>
+                    )}
                     {(["all", "critical", "warning"] as const).map((filter) => (
                       <GlassButton
                         key={filter}
@@ -1040,6 +1187,36 @@ export function DashboardPage() {
                           <p className="mt-2 text-xs leading-relaxed text-emerald-200/80">
                             Fix: {finding.best_action || finding.suggested_fix}
                           </p>
+                        )}
+                        {Array.isArray(finding.solutions) && finding.solutions.length > 0 && (
+                          <details className="mt-2 rounded-lg border border-white/[0.09] bg-white/[0.02] p-3">
+                            <summary className="cursor-pointer text-xs font-medium text-emerald-200/90">
+                              Compare {finding.solutions.length} ways to fix this
+                            </summary>
+                            <ul className="mt-3 space-y-3">
+                              {finding.solutions.map((solution) => (
+                                <li
+                                  key={solution.title}
+                                  className="text-xs leading-relaxed text-neutral-400"
+                                >
+                                  <p className="flex flex-wrap items-center gap-2 font-medium text-white">
+                                    {solution.title}
+                                    {solution.recommended && (
+                                      <span className="rounded border border-emerald-400/30 bg-emerald-400/10 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-emerald-200">
+                                        Recommended
+                                      </span>
+                                    )}
+                                    <span className="text-[10px] uppercase tracking-wider text-white/40">
+                                      Effort: {solution.effort}
+                                    </span>
+                                  </p>
+                                  <p className="mt-1">{solution.summary}</p>
+                                  <p className="mt-1">Pro: {solution.pros.join(" ")}</p>
+                                  <p>Con: {solution.cons.join(" ")}</p>
+                                </li>
+                              ))}
+                            </ul>
+                          </details>
                         )}
                       </article>
                     ))}

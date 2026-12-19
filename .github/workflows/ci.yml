@@ -19,6 +19,13 @@ jobs:
       - run: python -m pip install -r backend/requirements.txt
       - name: Compile backend
         run: python -m compileall -q backend/app
+      - name: Public demo endpoint tests
+        working-directory: backend
+        env:
+          CODLE_ENV: development
+          CODLE_SECRET_KEY: ci-secret-not-production-for-tests
+          CODLE_DB_PATH: ${{ runner.temp }}/codle-demo.db
+        run: python test_demo_endpoint.py
       - name: Schema scan and profile tests
         working-directory: backend
         env:
@@ -26,6 +33,13 @@ jobs:
           CODLE_SECRET_KEY: ci-secret-not-production-for-tests
           CODLE_DB_PATH: ${{ runner.temp }}/codle-schema.db
         run: python test_schema_backend.py
+      - name: Repository workspace, proposals and local apply tests
+        working-directory: backend
+        env:
+          CODLE_ENV: development
+          CODLE_SECRET_KEY: ci-secret-not-production-for-tests
+          CODLE_DB_PATH: ${{ runner.temp }}/codle-workspace.db
+        run: python test_workspace_backend.py
       - name: AI settings and provider tests
         working-directory: backend
         env:

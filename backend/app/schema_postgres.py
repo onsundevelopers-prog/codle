@@ -19,7 +19,7 @@ from __future__ import annotations
 
 # Bump this when a statement below changes, so an existing database applies the
 # new schema on the next cold start instead of skipping the whole list.
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 TABLES: tuple[str, ...] = (
     "schema_migrations",
@@ -32,6 +32,10 @@ TABLES: tuple[str, ...] = (
     "schema_tables",
     "schema_relationships",
     "ai_settings",
+    "repo_graphs",
+    "workspaces",
+    "workspace_snapshots",
+    "workspace_proposals",
 )
 
 STATEMENTS: tuple[str, ...] = (
@@ -161,6 +165,66 @@ STATEMENTS: tuple[str, ...] = (
         updated_at TEXT NOT NULL
     )
     """,
+    # Version 3: repository graphs, editable visual workspaces, snapshots and
+    # proposals. Graph and document bodies are JSON text in both dialects.
+    """
+    CREATE TABLE IF NOT EXISTS repo_graphs (
+        scan_id TEXT PRIMARY KEY REFERENCES scans(id) ON DELETE CASCADE,
+        graph_json TEXT NOT NULL,
+        graph_hash TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS workspaces (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        source TEXT NOT NULL,
+        owner TEXT NOT NULL DEFAULT '',
+        repo TEXT NOT NULL DEFAULT '',
+        ref TEXT,
+        scan_id TEXT,
+        root_path TEXT,
+        graph_hash TEXT NOT NULL DEFAULT '',
+        graph_json TEXT NOT NULL,
+        document_json TEXT NOT NULL,
+        version INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS workspace_snapshots (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        graph_hash TEXT NOT NULL DEFAULT '',
+        document_json TEXT NOT NULL,
+        reason TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS workspace_proposals (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        title TEXT NOT NULL DEFAULT '',
+        intent TEXT NOT NULL DEFAULT 'documentation',
+        description TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'proposed',
+        summary TEXT NOT NULL DEFAULT '',
+        plan_json TEXT NOT NULL DEFAULT '{}',
+        changes_json TEXT NOT NULL DEFAULT '[]',
+        base_version INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        applied_at TEXT
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_workspaces_user_updated ON workspaces(user_id, updated_at DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_workspace_snapshots_workspace ON workspace_snapshots(workspace_id, created_at DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_workspace_proposals_workspace ON workspace_proposals(workspace_id, created_at DESC)",
     # Databases created before the browser-origin column existed.
     "ALTER TABLE oauth_states ADD COLUMN IF NOT EXISTS origin TEXT",
     # Version 2: findings keep the evidence line and the plain-English detail
@@ -192,7 +256,8 @@ STATEMENTS: tuple[str, ...] = (
                 FOREACH table_name IN ARRAY ARRAY[
                     'users', 'github_connections', 'oauth_states', 'scans',
                     'findings', 'schema_scans', 'schema_tables',
-                    'schema_relationships', 'ai_settings',
+                    'schema_relationships', 'ai_settings', 'repo_graphs',
+                    'workspaces', 'workspace_snapshots', 'workspace_proposals',
                     'schema_migrations'
                 ]
                 LOOP

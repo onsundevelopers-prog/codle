@@ -1,0 +1,364 @@
+/* Canvas, columns, cards and connector lines. */
+
+.wpc-main {
+  position: relative;
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  min-width: 0;
+}
+
+.wpc-canvas-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  background: var(--wpc-bg);
+}
+
+.wpc-viewport {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+  cursor: default;
+}
+
+.wpc-viewport.is-panning {
+  cursor: grabbing;
+}
+
+.wpc-viewport.is-dragging {
+  user-select: none;
+  cursor: grabbing;
+}
+
+.wpc-canvas-bg {
+  position: absolute;
+  inset: 0;
+  background-color: var(--wpc-bg);
+  background-image: radial-gradient(rgba(255, 255, 255, 0.075) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.wpc-content {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.wpc-edges {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.wpc-edge-line {
+  fill: none;
+  stroke: #335044;
+  stroke-width: 1.5;
+}
+
+.wpc-edge.is-generated .wpc-edge-line {
+  stroke: #3d5c4e;
+}
+
+.wpc-edge.is-user .wpc-edge-line {
+  stroke: var(--wpc-green);
+}
+
+.wpc-edge.is-incident .wpc-edge-line {
+  stroke: #7fe9bd;
+}
+
+.wpc-edge.is-selected .wpc-edge-line {
+  stroke: var(--wpc-green);
+  stroke-width: 2;
+}
+
+.wpc-arrow-head {
+  fill: #4a6a5b;
+}
+
+.wpc-arrow-head.is-sel {
+  fill: var(--wpc-green);
+}
+
+.wpc-edge-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 16;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+
+.wpc-edge-label {
+  font-family: "Geist Mono", ui-monospace, monospace;
+  font-size: 10px;
+  fill: #b9d2c5;
+  paint-order: stroke;
+  stroke: var(--wpc-bg);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  pointer-events: auto;
+  cursor: pointer;
+  user-select: none;
+}
+
+.wpc-column {
+  position: absolute;
+  width: 280px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--wpc-line);
+  border-radius: 8px;
+  background: #0a100d;
+  pointer-events: auto;
+  z-index: 1;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+
+.wpc-column.is-selected {
+  border-color: rgba(0, 193, 106, 0.6);
+}
+
+.wpc-column-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 28px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--wpc-text);
+  text-align: left;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.wpc-column-head:hover {
+  background: var(--wpc-panel-2);
+}
+
+.wpc-col-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+}
+
+.wpc-col-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wpc-col-count {
+  flex: none;
+  color: var(--wpc-faint);
+  font-family: "Geist Mono", ui-monospace, monospace;
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.wpc-column-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 32px;
+}
+
+.wpc-col-empty {
+  padding: 16px 8px;
+  border: 1px dashed var(--wpc-line);
+  border-radius: 6px;
+  color: var(--wpc-faint);
+  font-size: 12px;
+  text-align: center;
+}
+
+.wpc-card {
+  position: relative;
+  padding: 8px 12px;
+  border: 1px solid var(--wpc-line);
+  border-left: 3px solid transparent;
+  border-radius: 8px;
+  background: var(--wpc-panel-2);
+  cursor: grab;
+  touch-action: none;
+  transition: border-color 120ms ease, background 120ms ease, opacity 120ms ease;
+}
+
+.wpc-card:hover {
+  border-color: var(--wpc-line-strong);
+  border-left-color: var(--wpc-line-strong);
+  background: var(--wpc-panel-3);
+}
+
+.wpc-card.is-selected {
+  border-color: var(--wpc-green);
+  border-left-color: var(--wpc-green);
+  background: #0d1a15;
+}
+
+.wpc-card[data-state="visual_only"] {
+  border-left-color: #5be3b0;
+}
+
+.wpc-card[data-state="proposed"],
+.wpc-card[data-state="ready_for_implementation"] {
+  border-left-color: var(--wpc-blue);
+}
+
+.wpc-card[data-state="implemented"] {
+  border-left-color: var(--wpc-green);
+}
+
+.wpc-card[data-state="out_of_sync"] {
+  border-left-color: var(--wpc-amber);
+}
+
+.wpc-card.is-missing {
+  border-style: dashed;
+  border-left-style: solid;
+  opacity: 0.8;
+}
+
+.wpc-card.is-done .wpc-card-title {
+  color: var(--wpc-muted);
+  text-decoration: line-through;
+}
+
+.wpc-card.is-dragging {
+  opacity: 0.45;
+}
+
+.wpc-card.is-dim {
+  opacity: 0.25;
+}
+
+.wpc-card.is-match {
+  border-color: var(--wpc-blue);
+  border-left-color: var(--wpc-blue);
+  background: rgba(139, 211, 255, 0.07);
+}
+
+.wpc-card.is-connect-from {
+  border-color: var(--wpc-green);
+  background: var(--wpc-green-soft);
+}
+
+.wpc-card.is-connectable {
+  cursor: crosshair;
+}
+
+.wpc-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wpc-type {
+  color: var(--wpc-faint);
+  font-family: "Geist Mono", ui-monospace, monospace;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.wpc-card-icons {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--wpc-muted);
+}
+
+.wpc-card-title {
+  margin-top: 4px;
+  color: var(--wpc-text);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.wpc-card-body {
+  margin-top: 4px;
+  color: var(--wpc-muted);
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 5;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.wpc-card-foot {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.wpc-card-state {
+  color: var(--wpc-faint);
+  font-family: "Geist Mono", ui-monospace, monospace;
+  font-size: 10px;
+}
+
+.wpc-drop-line {
+  height: 2px;
+  margin: 2px 0;
+  border-radius: 2px;
+  background: var(--wpc-green);
+  box-shadow: 0 0 0 3px rgba(0, 193, 106, 0.16);
+}
+
+.wpc-canvas-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  z-index: 5;
+  padding: 8px 16px;
+  border: 1px solid rgba(0, 193, 106, 0.5);
+  border-radius: 6px;
+  background: var(--wpc-panel);
+  color: #a6f5d5;
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.wpc-canvas-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 32px;
+  color: var(--wpc-muted);
+  text-align: center;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wpc * {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

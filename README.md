@@ -2,7 +2,7 @@
 
 Local-first code review and safe repair, in development.
 
-Codle scans a project folder you choose, shows rule-backed findings and prepares precise patches for your review. The deterministic analysis works without AI. AI explanations are optional and use the user's own Gemini or OpenAI key, a server key, or a local model.
+Codle scans a project folder you choose, shows rule-backed findings and prepares precise patches for your review. It also builds a repository graph and an editable visual map from each repository scan. The deterministic analysis works without AI. AI explanations are optional and use the user's own Gemini or OpenAI key, a server key, or a local model.
 
 **Hosted status: not deployed.** The API, the web app, GitHub sign-in, a PostgreSQL schema and a Vercel configuration exist and pass local checks. No Vercel deployment has been verified, and the schema has not been applied to a real Supabase project. See [Vercel deployment](docs/VERCEL_DEPLOYMENT.md) for the exact steps and the list of unverified items.
 
@@ -25,8 +25,12 @@ codle/
 - Findings with file, line, severity and rule reference.
 - PostgreSQL persistence for users, scans, findings and SQL schemas, with owner isolation and RLS turned on. SQLite stays available for local development.
 - GitHub OAuth start/callback, encrypted connection storage, disconnect, authorized repository listing and real public-repository scans through the GitHub API or source archive.
+- Repository graph from every completed scan: files, imports, exports, routes, env names, SQL tables, services, frameworks, architecture issues and findings.
+- Visual workspace at `/workspaces/:id`: generated boards (Blueprint, Data model when SQL exists, User flows, Findings, Work in progress, Environment), pan/zoom canvas, editable cards and links, undo/redo, search, snapshots and sync states.
+- Proposals from map edits: impact analysis, risks, plan, documentation diff, unified patch download for GitHub maps, and local apply with backup, syntax checks where supported, written-content check and rollback for desktop local folders in local mode.
+- Multiple fix options with pros, cons and effort for top rule findings in scan detail and the browser demo.
 - SQL migration scanning for tables, columns, primary keys, foreign keys, indexes and relationships, plus table search.
-- Web `/login`, `/auth/callback` and `/dashboard` routes for GitHub sign-in, repository scanning, findings and schema search.
+- Web `/login`, `/auth/callback`, `/dashboard` and `/workspaces/:workspaceId` routes for GitHub sign-in, repository scanning, visual maps, findings and schema search.
 - Profile update and account deletion through the authenticated API.
 - VS Code diagnostics in the Problems panel, code actions, hover repair previews and a compiled workspace scan command, backed by the desktop app's local engine.
 - Repair previews with a line-level diff.
@@ -48,6 +52,8 @@ codle/
 - Live PostgreSQL schema inspection of a user database: SQL migration parsing exists; no user database connection was tested.
 - VS Code extension runtime: the extension passes a real VS Code 1.151.0 extension-host test on Linux (headless) against the desktop engine. Windows, macOS and Cursor were not tested. Real VS Code and Cursor launch from the desktop buttons was tested with stand-in commands, not real editors.
 - Live paid AI request: no Gemini, OpenAI or xAI key. A local model works without a key; a stub-server test proves the code path.
+- AI implementation diffs from visual maps: implementation proposals stop at impact analysis, plan and a `needs_ai` state until a provider is configured.
+- GitHub write access from maps: GitHub maps download a unified patch but do not create branches or pull requests. Local apply works only for local folders with the desktop local token in local mode. It keeps file permissions and CRLF newlines, and is verified by backend tests.
 - Signed Windows installer, macOS package and auto-update.
 - npm publication of `codle-cli`.
 - Hosted sign-up, payments and multi-user Supabase isolation.
@@ -114,6 +120,10 @@ The Electron window needs an Electron binary and a display. See [Desktop archite
 - [VS Code extension](docs/CODLE_VSCODE_EXTENSION.md)
 - [Testing strategy](docs/CODLE_TESTING_STRATEGY.md)
 - [Deployment guide](docs/CODLE_DEPLOYMENT_GUIDE.md)
+- [Marketing plan](docs/CODLE_MARKETING_PLAN.md)
+- [Development plan](docs/CODLE_DEVELOPMENT_PLAN.md)
+- [Vision alignment checklist](docs/CODLE_VISION_ALIGNMENT_CHECKLIST.md)
+- [V2 visual map PRD](docs/PRD-V2-FLOWCHART.md)
 - [Commercial strategy](docs/CODLE_COMMERCIAL_STRATEGY.md)
 - [Credentials required](docs/CODLE_CREDENTIALS_REQUIRED.md)
 - [Final readiness report](docs/CODLE_FINAL_READINESS_REPORT.md)

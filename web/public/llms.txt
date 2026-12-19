@@ -1,39 +1,37 @@
 # Codle
 
-> Codle is a rule-backed code review tool for VS Code, the desktop and the web. Each finding names the rule, the file and the line. A fix is written only after a syntax check, and the file is restored if the check fails. The rules work without AI.
+> Codle is a local-first code review and safe repair tool for VS Code, Cursor, the desktop and the web. Each finding names the rule, the file and the line. A fix is written only after a syntax check, and the file is restored if the check fails. The rules work without AI. The landing page has a browser demo with real findings and no sign-in.
 
 ## What it is
 
-Codle is a development build of a code review tool for developers. It has a VS Code extension, a standalone Electron desktop app and a hosted web dashboard at https://codle-snowy.vercel.app with GitHub sign-in, authorized repository scans and SQL migration parsing.
+Codle is a development build of a code review tool for developers, live at https://codle-snowy.vercel.app. It has a browser demo, a VS Code and Cursor extension, a standalone Electron desktop app and a hosted web dashboard with GitHub sign-in, authorized repository scans and SQL migration parsing.
 
-The desktop app is local-first: it scans project folders on the computer and starts its own local core. The VS Code extension and web dashboard send requests to the Codle backend the user configures (hosted by default, or a local API).
+The desktop app is local-first: it runs its own local engine on the computer for file and folder checks. The VS Code and Cursor extension reads findings from that local engine through a discovery file today. The web dashboard uses the hosted backend for GitHub sign-in and repository scans. The browser demo sends the pasted snippet to Codle's server, runs the same rules only (no AI), and does not save it to a database.
 
 ## What works today
 
+- Browser demo: paste code or use a sample and see real rule-backed findings with no sign-in. Limits: 500 lines or 20,000 characters per check, 60 checks per hour per visitor. Python, JavaScript, TypeScript, HTML, CSS and JSON.
 - Rule-backed findings with a rule id, severity, file and line.
-- Findings in the VS Code Problems panel, hover text and a status-bar count.
-- A fix preview with a line-level diff.
-- A fix is written only after a backup and a syntax check. A failed check restores the file.
-- Comment-only markers are never offered or applied as a repair.
-- Workspace scan with a file limit.
-- Real GitHub device sign-in in VS Code and on the web dashboard.
-- Standalone desktop app with folder picker, file watchers, diagnostics, diff review, apply, backup and rollback, plus a verified AI assistant.
-- Hosted dashboard with repository scans, findings with evidence, explanation, impact and fix advice, SQL migration parsing and table search.
-- Encrypted per-user AI keys or a local OpenAI-compatible model. Rules and repairs still work with no AI provider.
+- VS Code and Cursor extension: Problems panel entries, hover text, status-bar count and Quick Fix. The extension needs the Codle desktop app running today.
+- Desktop app: file and folder scans, findings list, safe-fix preview with a diff, apply with backup, syntax check and rollback, editor opening, and optional AI explanations.
+- Fixes are written only after a backup and a syntax check. A failed check restores the file. Comment-only markers are never offered as a repair.
+- GitHub sign-in on the web dashboard, authorized repository scans, SQL migration parsing and table search.
+- Rules work with no AI. AI explanations are optional.
 
 ## What is not built or not verified
 
-- No billing, checkout or paid entitlement. Pro and Team are planned and not for sale.
+- No billing, checkout or paid entitlement. Pro is planned at $9 per month when it ships and is not for sale. Team is planned and not for sale.
+- The VS Code and Cursor extension needs the Codle desktop app running today. A standalone engine for the extension is in development.
 - No team rules, team dashboards or shared review history.
 - No call graph, test coverage view or live database catalog inspection.
-- No signed desktop installer verified in this workspace, and no published VS Code Marketplace package.
-- Hosted scans read at most 300 files, 12 MB of source and stop after 240 seconds.
+- Downloads are unsigned test builds. Signed Windows and notarized macOS builds are not published yet. No VS Code Marketplace or Open VSX listing yet.
+- Hosted repository scans read at most 300 files, 12 MB of source and stop after 240 seconds.
 - No customer logos or testimonials.
 
 ## Plans
 
 - **Free:** $0. The development build. No card is charged.
-- **Pro:** planned, not for sale. No price is set.
+- **Pro:** planned at $9 per month when it ships. Not for sale.
 - **Team:** planned, not for sale. No price is set.
 
 ## Links
@@ -41,7 +39,6 @@ The desktop app is local-first: it scans project folders on the computer and sta
 - [Landing page](/)
 - [Pricing for AI agents](/pricing.md)
 - [Source code and documentation](https://github.com/onsundevelopers-prog/codle)
-- [Project status](https://github.com/onsundevelopers-prog/codle/blob/main/docs/PROJECT_STATUS_2026-12-15.md)
 - [Security model](https://github.com/onsundevelopers-prog/codle/blob/main/docs/CODLE_SECURITY_MODEL.md)
 - [Contact](mailto:onsundevelopers@gmail.com)
 

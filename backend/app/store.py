@@ -23,6 +23,14 @@ _lock = threading.Lock()
 _schema_ready = False
 
 
+class VersionConflict(Exception):
+    """The workspace changed after the client loaded it."""
+
+    def __init__(self, current_version: int | None = None):
+        super().__init__("Workspace version conflict")
+        self.current_version = current_version
+
+
 def _now() -> str:
     return datetime.now(UTC).isoformat()
 
@@ -139,6 +147,59 @@ def _sqlite_schema() -> str:
         ON schema_scans(user_id, started_at DESC);
     CREATE INDEX IF NOT EXISTS idx_schema_tables_scan
         ON schema_tables(scan_id, schema_name, table_name);
+    CREATE TABLE IF NOT EXISTS repo_graphs (
+        scan_id TEXT PRIMARY KEY REFERENCES scans(id) ON DELETE CASCADE,
+        graph_json TEXT NOT NULL,
+        graph_hash TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS workspaces (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        source TEXT NOT NULL,
+        owner TEXT NOT NULL DEFAULT '',
+        repo TEXT NOT NULL DEFAULT '',
+        ref TEXT,
+        scan_id TEXT,
+        root_path TEXT,
+        graph_hash TEXT NOT NULL DEFAULT '',
+        graph_json TEXT NOT NULL,
+        document_json TEXT NOT NULL,
+        version INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS workspace_snapshots (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        graph_hash TEXT NOT NULL DEFAULT '',
+        document_json TEXT NOT NULL,
+        reason TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS workspace_proposals (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        title TEXT NOT NULL DEFAULT '',
+        intent TEXT NOT NULL DEFAULT 'documentation',
+        description TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'proposed',
+        summary TEXT NOT NULL DEFAULT '',
+        plan_json TEXT NOT NULL DEFAULT '{}',
+        changes_json TEXT NOT NULL DEFAULT '[]',
+        base_version INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        applied_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_workspaces_user_updated
+        ON workspaces(user_id, updated_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_workspace_snapshots_workspace
+        ON workspace_snapshots(workspace_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_workspace_proposals_workspace
+        ON workspace_proposals(workspace_id, created_at DESC);
     """
 
 
@@ -472,7 +533,24 @@ def get_scan(user_id: str, scan_id: str) -> dict[str, Any] | None:
             "SELECT * FROM findings WHERE scan_id = ? ORDER BY file_path, line, column_number",
             (scan_id,),
         ).fetchall()
+        graph_row = conn.execute(
+            "SELECT graph_json FROM repo_graphs WHERE scan_id = ?", (scan_id,)
+        ).fetchone()
     result = dict(scan)
+    result["graph_available"] = bool(graph_row)
+    # Solutions live in the stored graph findings. Attach them by location so
+    # scan detail can show trade-offs without a new findings column.
+    solutions_by_location: dict[tuple[str, str, int], list[dict[str, Any]]] = {}
+    if graph_row:
+        try:
+            graph_data = json.loads(graph_row["graph_json"] or "{}")
+            for item in graph_data.get("findings") or []:
+                options = item.get("solutions")
+                if isinstance(options, list) and options:
+                    key = (str(item.get("rule_id") or ""), str(item.get("file_path") or ""), int(item.get("line") or 0))
+                    solutions_by_location[key] = options
+        except (TypeError, ValueError, AttributeError):
+            solutions_by_location = {}
     result["findings"] = [
         {
             "id": f["id"],
@@ -490,6 +568,9 @@ def get_scan(user_id: str, scan_id: str) -> dict[str, Any] | None:
             "impact": _row_text(f, "impact"),
             "suggested_fix": _row_text(f, "suggested_fix"),
             "best_action": _row_text(f, "best_action"),
+            "solutions": solutions_by_location.get(
+                (f["rule_id"], f["file_path"], int(f["line"] or 0)), []
+            ),
             "fingerprint": f["fingerprint"],
         }
         for f in findings
@@ -500,10 +581,19 @@ def get_scan(user_id: str, scan_id: str) -> dict[str, Any] | None:
 def list_scans(user_id: str, limit: int = 20) -> list[dict[str, Any]]:
     with connection() as conn:
         rows = conn.execute(
-            "SELECT * FROM scans WHERE user_id = ? ORDER BY started_at DESC LIMIT ?",
+            """
+            SELECT s.*, CASE WHEN g.scan_id IS NULL THEN 0 ELSE 1 END AS graph_available
+            FROM scans s LEFT JOIN repo_graphs g ON g.scan_id = s.id
+            WHERE s.user_id = ? ORDER BY s.started_at DESC LIMIT ?
+            """,
             (user_id, limit),
         ).fetchall()
-    return [dict(row) for row in rows]
+    results = []
+    for row in rows:
+        item = dict(row)
+        item["graph_available"] = bool(item.get("graph_available"))
+        results.append(item)
+    return results
 
 
 def save_schema_scan(
@@ -668,3 +758,393 @@ def diagnostic_snapshot() -> dict[str, Any]:
                 f'SELECT COUNT(*) AS n FROM "{table}"'
             ).fetchone()["n"]
     return {"dialect": db.database_label(), "tables": counts}
+
+
+# ---------------------------------------------------------------------------
+# Repository graphs and visual workspaces
+# ---------------------------------------------------------------------------
+
+
+def save_repo_graph(scan_id: str, graph: dict[str, Any]) -> None:
+    """Store the graph for a scan. One graph per scan; a repeated save replaces it."""
+    with connection() as conn:
+        conn.execute("DELETE FROM repo_graphs WHERE scan_id = ?", (scan_id,))
+        conn.execute(
+            "INSERT INTO repo_graphs (scan_id, graph_json, graph_hash, created_at) VALUES (?, ?, ?, ?)",
+            (scan_id, json.dumps(graph), str(graph.get("hash") or ""), _now()),
+        )
+
+
+def get_repo_graph(scan_id: str) -> dict[str, Any] | None:
+    with connection() as conn:
+        row = conn.execute(
+            "SELECT graph_json FROM repo_graphs WHERE scan_id = ?", (scan_id,)
+        ).fetchone()
+    if not row:
+        return None
+    try:
+        return json.loads(row["graph_json"])
+    except (TypeError, ValueError):
+        return None
+
+
+def _workspace_row(row: Any, *, with_graph: bool = True, with_document: bool = True) -> dict[str, Any]:
+    item = dict(row)
+    item["version"] = int(item.get("version") or 1)
+    graph_json = item.pop("graph_json", None)
+    document_json = item.pop("document_json", None)
+    if with_graph:
+        try:
+            item["graph"] = json.loads(graph_json) if graph_json else None
+        except (TypeError, ValueError):
+            item["graph"] = None
+    if with_document:
+        try:
+            item["document"] = json.loads(document_json) if document_json else None
+        except (TypeError, ValueError):
+            item["document"] = None
+    return item
+
+
+def create_workspace(
+    user_id: str,
+    *,
+    name: str,
+    source: str,
+    owner: str,
+    repo: str,
+    ref: str | None,
+    scan_id: str | None,
+    root_path: str | None,
+    graph: dict[str, Any],
+    document: dict[str, Any],
+) -> dict[str, Any]:
+    workspace_id = uuid.uuid4().hex
+    now = _now()
+    graph_hash = str(graph.get("hash") or "")
+    with connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO workspaces
+                (id, user_id, name, source, owner, repo, ref, scan_id, root_path,
+                 graph_hash, graph_json, document_json, version, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+            """,
+            (
+                workspace_id,
+                user_id,
+                name,
+                source,
+                owner,
+                repo,
+                ref,
+                scan_id,
+                root_path,
+                graph_hash,
+                json.dumps(graph),
+                json.dumps(document),
+                now,
+                now,
+            ),
+        )
+        conn.execute(
+            """
+            INSERT INTO workspace_snapshots
+                (id, workspace_id, graph_hash, document_json, reason, created_at)
+            VALUES (?, ?, ?, ?, 'initial', ?)
+            """,
+            (uuid.uuid4().hex, workspace_id, graph_hash, json.dumps(document), now),
+        )
+    workspace = get_workspace(user_id, workspace_id)
+    assert workspace is not None
+    return workspace
+
+
+def get_workspace(user_id: str, workspace_id: str) -> dict[str, Any] | None:
+    with connection() as conn:
+        row = conn.execute(
+            "SELECT * FROM workspaces WHERE id = ? AND user_id = ?",
+            (workspace_id, user_id),
+        ).fetchone()
+    return _workspace_row(row) if row else None
+
+
+def list_workspaces(user_id: str, limit: int = 50) -> list[dict[str, Any]]:
+    with connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT id, user_id, name, source, owner, repo, ref, scan_id, root_path,
+                   graph_hash, graph_json, document_json, version, created_at, updated_at
+            FROM workspaces WHERE user_id = ? ORDER BY updated_at DESC LIMIT ?
+            """,
+            (user_id, limit),
+        ).fetchall()
+        proposal_counts: dict[str, int] = {}
+        for prow in conn.execute(
+            """
+            SELECT p.workspace_id AS workspace_id, COUNT(*) AS n
+            FROM workspace_proposals p JOIN workspaces w ON w.id = p.workspace_id
+            WHERE w.user_id = ? AND p.status IN ('proposed', 'ready', 'needs_ai')
+            GROUP BY p.workspace_id
+            """,
+            (user_id,),
+        ).fetchall():
+            proposal_counts[prow["workspace_id"]] = int(prow["n"])
+    results: list[dict[str, Any]] = []
+    for row in rows:
+        item = _workspace_row(row)
+        document = item.get("document") or {}
+        graph = item.get("graph") or {}
+        boards = document.get("boards") or []
+        cards = [card for board in boards for card in (board.get("cards") or [])]
+        item.pop("document", None)
+        item.pop("graph", None)
+        item["stats"] = graph.get("stats") or {}
+        item["frameworks"] = graph.get("frameworks") or []
+        item["board_count"] = len(boards)
+        item["card_count"] = len(cards)
+        item["user_card_count"] = sum(1 for card in cards if not card.get("generated"))
+        item["out_of_sync_count"] = sum(
+            1 for card in cards if card.get("sync_state") == "out_of_sync" or card.get("missing")
+        )
+        item["pending_proposal_count"] = proposal_counts.get(item["id"], 0)
+        results.append(item)
+    return results
+
+
+def update_workspace(
+    user_id: str,
+    workspace_id: str,
+    *,
+    expected_version: int,
+    title: str | None,
+    document: dict[str, Any],
+    graph: dict[str, Any] | None = None,
+    ref: str | None = None,
+    scan_id: str | None = None,
+) -> dict[str, Any] | None:
+    """Update the document only if the client's version is current.
+
+    Raises VersionConflict when another save or rescan changed the row first.
+    """
+    now = _now()
+    with connection() as conn:
+        if graph is not None:
+            cursor = conn.execute(
+                """
+                UPDATE workspaces SET
+                    name = COALESCE(?, name),
+                    document_json = ?,
+                    graph_json = ?,
+                    graph_hash = ?,
+                    scan_id = COALESCE(?, scan_id),
+                    ref = COALESCE(?, ref),
+                    version = version + 1,
+                    updated_at = ?
+                WHERE id = ? AND user_id = ? AND version = ?
+                """,
+                (
+                    title,
+                    json.dumps(document),
+                    json.dumps(graph),
+                    str(graph.get("hash") or ""),
+                    scan_id,
+                    ref,
+                    now,
+                    workspace_id,
+                    user_id,
+                    expected_version,
+                ),
+            )
+        else:
+            cursor = conn.execute(
+                """
+                UPDATE workspaces SET
+                    name = COALESCE(?, name),
+                    document_json = ?,
+                    version = version + 1,
+                    updated_at = ?
+                WHERE id = ? AND user_id = ? AND version = ?
+                """,
+                (title, json.dumps(document), now, workspace_id, user_id, expected_version),
+            )
+        if cursor.rowcount == 0:
+            row = conn.execute(
+                "SELECT version FROM workspaces WHERE id = ? AND user_id = ?",
+                (workspace_id, user_id),
+            ).fetchone()
+            if row is None:
+                return None
+            raise VersionConflict(int(row["version"]))
+    return get_workspace(user_id, workspace_id)
+
+
+def delete_workspace(user_id: str, workspace_id: str) -> bool:
+    with connection() as conn:
+        cursor = conn.execute(
+            "DELETE FROM workspaces WHERE id = ? AND user_id = ?", (workspace_id, user_id)
+        )
+        return cursor.rowcount > 0
+
+
+def add_workspace_snapshot(
+    user_id: str, workspace_id: str, *, graph_hash: str, document: dict[str, Any], reason: str
+) -> str | None:
+    snapshot_id = uuid.uuid4().hex
+    with connection() as conn:
+        owned = conn.execute(
+            "SELECT 1 AS ok FROM workspaces WHERE id = ? AND user_id = ?",
+            (workspace_id, user_id),
+        ).fetchone()
+        if not owned:
+            return None
+        conn.execute(
+            """
+            INSERT INTO workspace_snapshots
+                (id, workspace_id, graph_hash, document_json, reason, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (snapshot_id, workspace_id, graph_hash, json.dumps(document), reason[:80], _now()),
+        )
+    return snapshot_id
+
+
+def list_workspace_snapshots(
+    user_id: str, workspace_id: str, limit: int = 20
+) -> list[dict[str, Any]]:
+    with connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT s.id, s.workspace_id, s.graph_hash, s.reason, s.created_at
+            FROM workspace_snapshots s JOIN workspaces w ON w.id = s.workspace_id
+            WHERE s.workspace_id = ? AND w.user_id = ?
+            ORDER BY s.created_at DESC LIMIT ?
+            """,
+            (workspace_id, user_id, limit),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def _proposal_row(row: Any) -> dict[str, Any]:
+    item = dict(row)
+    try:
+        item["plan"] = json.loads(item.pop("plan_json", "{}") or "{}")
+    except (TypeError, ValueError):
+        item["plan"] = {}
+    try:
+        item["changes"] = json.loads(item.pop("changes_json", "[]") or "[]")
+    except (TypeError, ValueError):
+        item["changes"] = []
+    return item
+
+
+def create_proposal(
+    user_id: str,
+    workspace_id: str,
+    *,
+    title: str,
+    intent: str,
+    description: str,
+    status: str,
+    summary: str,
+    plan: Any,
+    changes: list[dict[str, Any]],
+    base_version: int,
+) -> dict[str, Any] | None:
+    proposal_id = uuid.uuid4().hex
+    now = _now()
+    with connection() as conn:
+        owned = conn.execute(
+            "SELECT 1 AS ok FROM workspaces WHERE id = ? AND user_id = ?",
+            (workspace_id, user_id),
+        ).fetchone()
+        if not owned:
+            return None
+        conn.execute(
+            """
+            INSERT INTO workspace_proposals
+                (id, workspace_id, user_id, title, intent, description, status,
+                 summary, plan_json, changes_json, base_version, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                proposal_id,
+                workspace_id,
+                user_id,
+                title[:160],
+                intent,
+                description[:4000],
+                status,
+                summary[:4000],
+                json.dumps(plan),
+                json.dumps(changes),
+                base_version,
+                now,
+                now,
+            ),
+        )
+    return get_proposal(user_id, workspace_id, proposal_id)
+
+
+def get_proposal(user_id: str, workspace_id: str, proposal_id: str) -> dict[str, Any] | None:
+    with connection() as conn:
+        row = conn.execute(
+            """
+            SELECT p.* FROM workspace_proposals p JOIN workspaces w ON w.id = p.workspace_id
+            WHERE p.id = ? AND p.workspace_id = ? AND w.user_id = ?
+            """,
+            (proposal_id, workspace_id, user_id),
+        ).fetchone()
+    return _proposal_row(row) if row else None
+
+
+def list_proposals(user_id: str, workspace_id: str, limit: int = 30) -> list[dict[str, Any]]:
+    with connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT p.* FROM workspace_proposals p JOIN workspaces w ON w.id = p.workspace_id
+            WHERE p.workspace_id = ? AND w.user_id = ?
+            ORDER BY p.created_at DESC LIMIT ?
+            """,
+            (workspace_id, user_id, limit),
+        ).fetchall()
+    return [_proposal_row(row) for row in rows]
+
+
+def update_proposal(
+    user_id: str,
+    workspace_id: str,
+    proposal_id: str,
+    *,
+    status: str | None = None,
+    summary: str | None = None,
+    plan: Any = None,
+    changes: list[dict[str, Any]] | None = None,
+    applied_at: str | None = None,
+) -> dict[str, Any] | None:
+    existing = get_proposal(user_id, workspace_id, proposal_id)
+    if not existing:
+        return None
+    final_plan = existing["plan"] if plan is None else plan
+    final_changes = existing["changes"] if changes is None else changes
+    with connection() as conn:
+        conn.execute(
+            """
+            UPDATE workspace_proposals SET
+                status = ?, summary = ?, plan_json = ?, changes_json = ?,
+                applied_at = ?, updated_at = ?
+            WHERE id = ? AND workspace_id = ? AND user_id = ?
+            """,
+            (
+                status if status is not None else existing["status"],
+                summary if summary is not None else existing["summary"],
+                json.dumps(final_plan),
+                json.dumps(final_changes),
+                applied_at if applied_at is not None else existing.get("applied_at"),
+                _now(),
+                proposal_id,
+                workspace_id,
+                user_id,
+            ),
+        )
+    return get_proposal(user_id, workspace_id, proposal_id)

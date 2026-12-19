@@ -13,14 +13,14 @@
     />
     <meta
       name="description"
-      content="Codle is a rule-backed code review tool for VS Code, the desktop and the web dashboard. Each finding names a rule, a file and a line. A fix is written only after a syntax check."
+      content="Codle finds rule-backed issues in your code and offers fixes with a syntax check and rollback. Try the browser demo with no sign-in, or run Codle locally on your machine."
     />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Codle" />
-    <meta property="og:title" content="Codle — rule-backed code review in VS Code" />
+    <meta property="og:title" content="Codle — local-first code review for VS Code, Cursor and desktop" />
     <meta
       property="og:description"
-      content="Rule-backed findings, the rule id at the line, and fixes that are checked before they are written."
+      content="Paste code and see real findings with no sign-in. Then run Codle in VS Code, Cursor or the desktop app. Fixes are checked before they are written."
     />
     <link
       rel="alternate"
@@ -34,7 +34,7 @@
       href="/pricing.md"
       title="Codle pricing for AI agents"
     />
-    <title>Codle — rule-backed code review in VS Code</title>
+    <title>Codle — local-first code review for VS Code, Cursor and desktop</title>
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -57,15 +57,14 @@
             "name": "Codle",
             "applicationCategory": "DeveloperApplication",
             "operatingSystem": "Windows, macOS, Linux, Web",
-            "description": "Codle is a rule-backed code review tool for VS Code, the desktop and the web dashboard. Each finding names the rule, the file and the line. A fix is written only after a syntax check, and the file is restored if the check fails. The rules work without AI.",
+            "description": "Codle is a local-first code review and safe repair tool for VS Code, Cursor, the desktop and the web dashboard. Each finding names the rule, the file and the line. A fix is written only after a syntax check, and the file is restored if the check fails. The rules work without AI. A browser demo runs the same rules with no sign-in.",
             "isAccessibleForFree": true,
             "featureList": [
+              "Browser demo with real rule-backed findings and no sign-in",
               "Rule-backed findings with a rule id, file and line",
-              "Findings in the VS Code Problems panel",
+              "VS Code and Cursor extension with inline findings, hover and Quick Fix",
+              "Desktop app for local file and folder scans",
               "Fixes with a diff, backup, syntax check and rollback",
-              "Refusal of unsafe patches",
-              "Workspace scan",
-              "Desktop app for local project scans",
               "GitHub sign-in and repository scans in the web dashboard",
               "SQL migration parsing and table search"
             ],
@@ -74,7 +73,7 @@
               "@type": "Offer",
               "price": "0",
               "priceCurrency": "USD",
-              "description": "Free development build. Pro and Team plans are planned and not for sale."
+              "description": "Free development build. Pro is planned at $9 per month when it ships and is not for sale. The browser demo needs no account."
             },
             "publisher": { "@id": "#organization" }
           }
@@ -100,24 +99,24 @@
         </p>
         <p><strong>What works today</strong></p>
         <ul>
-          <li>Findings in the Problems panel with a rule id, severity and line.</li>
-          <li>A fix preview with a diff, backup, syntax check and rollback.</li>
-          <li>Unsafe patches are refused.</li>
+          <li>A browser demo with real rule-backed findings and no sign-in.</li>
+          <li>Findings in the VS Code and Cursor Problems panel with hover and Quick Fix.</li>
+          <li>Desktop app for local file and folder scans, with diff preview, backup, syntax check and rollback.</li>
           <li>
-            Workspace scan, desktop app, GitHub sign-in, repository scans in the web
-            dashboard and SQL migration parsing.
+            GitHub sign-in, repository scans and SQL migration parsing in the web dashboard.
           </li>
         </ul>
         <p><strong>What is not built</strong></p>
         <ul>
           <li>No billing or paid plan. Pro and Team are planned and not for sale.</li>
+          <li>The VS Code and Cursor extension needs the Codle desktop app running today.</li>
           <li>No team rules, team dashboards or shared review history.</li>
           <li>No call graph, test coverage view or live database catalog inspection.</li>
         </ul>
         <p><strong>Plans</strong></p>
         <p>
-          The development build is free ($0). No card is charged. Pro and Team are planned
-          and not for sale.
+          The development build is free ($0). No card is charged. Pro is planned at $9 per
+          month when it ships and is not for sale. Team is planned and not for sale.
         </p>
         <p>
           <a href="/llms.txt">Machine-readable overview</a> ·

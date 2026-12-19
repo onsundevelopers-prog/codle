@@ -2,85 +2,159 @@ import Background from "@/sections/hero-and-product-preview/Background";
 import { CodleMark } from "@/codle/CodleMark";
 import { ShinyButton } from "@/components/ui/shiny-button";
 import { DownloadMenu } from "@/components/DownloadMenu";
+import { LiveDemo } from "@/components/LiveDemo";
 import "@/codle/codle.css";
+import "@/codle/landing.css";
 
 const nav = [
-  ["What it does", "#what"],
-  ["A real finding", "#finding"],
+  ["Try the demo", "#demo"],
+  ["Surfaces", "#surfaces"],
   ["Limits", "#limits"],
   ["Plans", "#plans"],
 ];
 
 const facts = [
-  ["Local first", "The desktop app checks projects on your computer. Hosted scans read only the GitHub repository you authorize."],
-  ["Rules", "Each finding names a rule, a file and a line. No AI required."],
-  ["Checked", "A fix is written only after a syntax check. It rolls back on failure."],
-  ["Wide", "VS Code, a desktop app and the web dashboard with GitHub repository scans."],
+  [
+    "Local-first",
+    "The desktop app checks code on your computer with its own local engine. Hosted scans read only the repository you authorize.",
+  ],
+  [
+    "Rule-backed",
+    "Each finding names a rule, a file and a line. The rules work with no AI and no API key.",
+  ],
+  [
+    "Safe fixes",
+    "Accept shows the patch. Codle saves a backup, checks the syntax and restores the file if the check fails.",
+  ],
+  [
+    "Three surfaces",
+    "VS Code and Cursor, a desktop app, and a web dashboard for GitHub scans. Start in your browser with no sign-in.",
+  ],
 ];
 
-const capabilities = [
+const surfaces = [
   {
-    n: "01",
-    title: "Finds specific defects",
-    text: "Hardcoded keys, SQL built from strings, eval, empty exception handlers, blocking calls in async code, nested loops, leftover console.log and TODO markers.",
-    tag: "Rule-backed",
+    id: "editor",
+    tag: "In the editor",
+    title: "VS Code and Cursor",
+    text: "See an underline at the line, the rule id and the reason in hover, and apply a Quick Fix without leaving the file. The Problems panel lists every finding and the status bar keeps the count.",
+    img: "/editor.png",
+    alt: "VS Code with Codle running: six findings underlined in buggy_example.py, the Problems panel listing rule ids, and the status bar showing Codle: 6 issues.",
+    caption: "Real capture: six findings in buggy_example.py.",
+    note: "The extension reads findings from the local engine in the Codle desktop app today.",
   },
   {
-    n: "02",
-    title: "Shows them in the editor",
-    text: "An underline at the line, an entry in the Problems panel, the rule id, hover text, a status-bar count and a code action. You stay in the file.",
-    tag: "VS Code",
+    id: "desktop",
+    tag: "On your machine",
+    title: "Desktop app",
+    text: "Open one file or scan a folder. Read each finding with its rule id and impact, preview the patch as a diff, then apply it with a backup and syntax check. The local engine starts with the app.",
+    img: "/desktop-tour.png",
+    alt: "Codle desktop app showing findings for buggy_example.py, a rule id, why it matters and a safe-fix preview button.",
+    caption: "Real capture: findings and a safe-fix preview in the desktop app.",
+    note: "Local engine. No account needed for local checks.",
   },
   {
-    n: "03",
-    title: "Applies a fix with checks",
-    text: "Accept shows the patch. Codle refuses unsafe edits, writes a backup, checks the syntax and restores the file if the check fails.",
-    tag: "Safe repair",
-  },
-  {
-    n: "04",
-    title: "Scans more than one file",
-    text: "Scan a project folder in the desktop app or VS Code, or scan an authorized GitHub repository and parse SQL migrations in the web dashboard.",
-    tag: "Local and web",
+    id: "web",
+    tag: "On the web",
+    title: "Web dashboard",
+    text: "Sign in with GitHub to scan an authorized repository, read findings with file and line evidence, and parse SQL migrations into tables, columns and relationships. Optional: the local apps work without it.",
+    img: "/dashboard-schema.png",
+    alt: "Codle web dashboard showing SQL migration parsing with table matches and foreign keys.",
+    caption: "Real capture: SQL schema parsing in the dashboard.",
+    note: "GitHub sign-in is only for the hosted dashboard.",
+    className: "lp-surface--web",
   },
 ];
 
 const limits = [
   {
+    title: "The editor extension needs the desktop app",
+    text: "The VS Code and Cursor extension reads findings from the local engine inside the Codle desktop app today. Keep the app open while you use the extension. A standalone engine for the extension is in development.",
+  },
+  {
     title: "No billing or team features",
     text: "Pro and Team are not for sale. There is no checkout, shared rule set, team dashboard or review history shared between people.",
   },
   {
+    title: "Rules, not a full audit",
+    text: "Codle finds specific defects that rules can name. It does not trace call graphs, measure test coverage or replace human review.",
+  },
+  {
     title: "Scan limits",
-    text: "Hosted repository scans read at most 300 source files, 12 MB and stop after 240 seconds. A scan that reaches a limit says it is partial.",
-  },
-  {
-    title: "No call graph or test coverage view",
-    text: "Codle does not trace callers or measure which tests cover a change. It reads the file and runs its rules.",
-  },
-  {
-    title: "AI is optional, not the product",
-    text: "The rules work with no AI. If you turn on AI explanations, they use your own key, a server key or a local model.",
+    text: "Hosted repository scans read at most 300 source files and 12 MB, and stop after 240 seconds. A scan that reaches a limit says it is partial.",
   },
 ];
 
 const steps = [
   {
     n: "01",
-    title: "Open a file",
-    text: "The extension sends the open file to the Codle backend you choose: the hosted API by default, or a local API. It checks the text against the rule set as you type.",
+    title: "Open a file or folder",
+    text: "Use the desktop app on your computer, or open a file in VS Code or Cursor with Codle running. The rules run on the local Codle engine, not in the cloud.",
   },
   {
     n: "02",
     title: "Read the finding",
-    text: "The Problems panel lists the rule, the line and what can go wrong. Hover shows the same in the editor.",
+    text: "Every finding gives the rule id, the line, why it matters and what to do. No vague score and no hidden model.",
   },
   {
     n: "03",
     title: "Apply or dismiss",
-    text: "Apply shows the patch, writes it with a backup, then checks the syntax. A broken result is rolled back. Dismiss leaves the file alone.",
+    text: "Accept shows the patch. Codle saves a backup, writes the change, checks the syntax and restores the file if the check fails. Dismiss leaves the file alone.",
   },
 ];
+
+const installSteps = [
+  {
+    os: "Windows 10 / 11",
+    text: "Download the 64-bit zip and unzip it. Run Codle.exe. If Windows shows “Windows protected your PC”, click More info, then Run anyway.",
+  },
+  {
+    os: "macOS",
+    text: "Download the Apple silicon or Intel zip and unzip it. Right-click Codle.app and choose Open. Click Open again if asked. Do not double-click the app the first time.",
+  },
+  {
+    os: "Linux",
+    text: "Download the 64-bit AppImage. Mark it executable with chmod +x, then run it.",
+  },
+];
+
+const faqs = [
+  {
+    q: "Do I need an account to try Codle?",
+    a: "No. The browser demo and the desktop app need no account. GitHub sign-in is only for the hosted web dashboard and its repository scans.",
+  },
+  {
+    q: "Is my code uploaded?",
+    a: "In the desktop app, checks run on your computer. The browser demo sends the snippet you paste to Codle's server to run the same rules; Codle does not save it to a database. Hosted repository scans read only the repository you authorize.",
+  },
+  {
+    q: "Why do Windows and macOS show a warning?",
+    a: "The current downloads are unsigned test builds. On Windows, click More info, then Run anyway. On macOS, right-click Codle.app and choose Open. Signed and notarized builds are the next release step.",
+  },
+  {
+    q: "Which languages does Codle read?",
+    a: "Python, JavaScript, JSX, TypeScript, TSX, CSS, SCSS, Less, HTML and JSON. Rules are pattern-based, so coverage varies by language.",
+  },
+  {
+    q: "Does the extension work in VS Code and Cursor?",
+    a: "Codle is built as a VS Code extension and ships as a .vsix file. Install it in VS Code, or in Cursor through Install from VSIX. Today it reads findings from the Codle desktop app's local engine.",
+  },
+  {
+    q: "What does Pro include, and when can I buy it?",
+    a: "Pro is planned, not for sale. The planned price is $9 per month when it ships, with more hosted scans, scan history and pull-request annotations. Nothing is charged today.",
+  },
+  {
+    q: "What are the demo and scan limits?",
+    a: "The browser demo accepts up to 500 lines or 20,000 characters per check and 60 checks per hour per visitor. Hosted repository scans read at most 300 files and 12 MB, and stop after 240 seconds. A scan that reaches a limit is marked partial.",
+  },
+];
+
+function goToDemo() {
+  const demo = document.getElementById("demo");
+  if (!demo) return;
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  demo.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+}
 
 function Header() {
   return (
@@ -104,46 +178,12 @@ function Header() {
           <a className="lp-login" href="/login">
             Sign in
           </a>
-          <a className="cd-btn cd-btn--ink cd-btn--sm" href="/login">
-            Find issues for free
+          <a className="cd-btn cd-btn--ink cd-btn--sm" href="#demo">
+            Try the demo
           </a>
         </div>
       </div>
     </header>
-  );
-}
-
-function CodeSample() {
-  const rows: [number, string][] = [
-    [1, "# buggy_example.py"],
-    [2, ""],
-    [3, 'api_key = "sk-live-abc123supersecretkey"'],
-    [4, ""],
-    [5, "def get_user(user_id):"],
-    [6, '    query = f"SELECT * FROM users WHERE id = {user_id}"'],
-    [7, "    return db.execute(query)"],
-  ];
-
-  return (
-    <div className="lp-code" aria-label="Code from buggy_example.py">
-      <div className="lp-code-bar">
-        <span className="lp-dots" aria-hidden="true">
-          <i />
-          <i />
-          <i />
-        </span>
-        <span className="lp-code-name">samples/buggy_example.py</span>
-        <span className="lp-code-lang">Python</span>
-      </div>
-      <div className="lp-code-body">
-        {rows.map(([n, line]) => (
-          <div key={n} className={`lp-line${n === 6 ? " is-hit" : ""}`}>
-            <span className="lp-ln">{n}</span>
-            <code>{line}</code>
-          </div>
-        ))}
-      </div>
-    </div>
   );
 }
 
@@ -159,7 +199,7 @@ export function LandingPage() {
       <main>
         <section className="lp-hero" aria-labelledby="lp-title">
           <div className="lp-hero-copy">
-            <p className="cd-eyebrow">Rule-backed code review for VS Code, desktop and web</p>
+            <p className="cd-eyebrow">Local-first code review for VS Code, Cursor and desktop</p>
             <h1 id="lp-title">
               See the problem.
               <br />
@@ -168,22 +208,19 @@ export function LandingPage() {
               <span>Apply the fix.</span>
             </h1>
             <p className="lp-lede">
-              Codle checks the code you are working on. It shows each finding with a rule id and
-              says what can go wrong in one sentence. A fix is applied only after the result passes
-              a syntax check.
+              Codle checks the code you are working on. Every finding names the rule, the file and
+              the line, and says what can go wrong. Fixes are written only after a syntax check,
+              with a backup and rollback. Try the rules in your browser, or run Codle on your own
+              machine.
             </p>
             <div className="lp-hero-actions">
-              <ShinyButton
-                size="lg"
-                className="lp-primary"
-                onClick={() => window.location.assign("/login")}
-              >
-                Find issues for free
+              <ShinyButton size="lg" className="lp-primary" onClick={goToDemo}>
+                Try it on your code
               </ShinyButton>
               <DownloadMenu />
             </div>
             <p className="lp-fine">
-              Local-first · No card · AI explanations are optional
+              Browser demo without sign-in · Free core · No card · AI is optional
             </p>
           </div>
 
@@ -208,8 +245,8 @@ export function LandingPage() {
               </div>
             </div>
             <figcaption>
-              <b>Real capture.</b> VS Code in the browser, running the Codle 0.1.0 extension. Six
-              findings in a 19-line file, each with a rule id.
+              <b>Real capture.</b> VS Code running the Codle 0.1.0 extension on buggy_example.py:
+              six findings, each with a rule id.
             </figcaption>
           </figure>
         </section>
@@ -223,80 +260,43 @@ export function LandingPage() {
           ))}
         </section>
 
-        <section className="lp-section" id="what" aria-labelledby="what-title">
+        <LiveDemo />
+
+        <section className="lp-section lp-surfaces" id="surfaces" aria-labelledby="surfaces-title">
           <div className="lp-head">
-            <p className="cd-eyebrow">What it does today</p>
-            <h2 id="what-title">
-              Four things work now.
-              <span>Everything else is marked as a plan.</span>
+            <p className="cd-eyebrow">Three surfaces, one set of rules</p>
+            <h2 id="surfaces-title">
+              Stay in the editor.
+              <span>Or review in the desktop app and on the web.</span>
             </h2>
             <p className="lp-head-note">
-              This page describes the build in this repository. It does not describe a roadmap.
+              The same findings appear where you work. The desktop app runs the engine locally, the
+              extension shows it inline in VS Code and Cursor, and the dashboard covers hosted
+              GitHub scans.
             </p>
           </div>
 
-          <div className="lp-grid">
-            {capabilities.map((item) => (
-              <article className="lp-card" key={item.n}>
-                <div className="lp-card-top">
-                  <span className="lp-num">{item.n}</span>
-                  <span className="lp-tag">{item.tag}</span>
+          <div className="lp-surface-grid">
+            {surfaces.map((surface) => (
+              <article className="lp-surface" key={surface.id}>
+                <figure className={`lp-surface-shot${surface.className ? ` ${surface.className}` : ""}`}>
+                  <img src={surface.img} alt={surface.alt} loading="lazy" />
+                </figure>
+                <div className="lp-surface-body">
+                  <div className="lp-surface-top">
+                    <span className="lp-tag">{surface.tag}</span>
+                  </div>
+                  <h3>{surface.title}</h3>
+                  <p>{surface.text}</p>
+                  <p className="lp-surface-note">{surface.note}</p>
                 </div>
-                <h3>{item.title}</h3>
-                <p>{item.text}</p>
               </article>
             ))}
           </div>
-        </section>
-
-        <section className="lp-finding" id="finding" aria-labelledby="finding-title">
-          <div className="lp-finding-inner">
-            <div className="lp-finding-head">
-              <p className="cd-eyebrow">A real finding</p>
-              <h2 id="finding-title">
-                This is what Codle says.
-                <span>No summary. The rule, the line, the consequence.</span>
-              </h2>
-            </div>
-
-            <div className="lp-finding-grid">
-              <CodeSample />
-
-              <article className="lp-report">
-                <div className="lp-report-top">
-                  <span className="lp-sev">Critical</span>
-                  <code>code(sql-injection)</code>
-                  <span className="lp-loc">buggy_example.py:6</span>
-                </div>
-                <h3>Possible SQL injection</h3>
-                <p className="lp-report-msg">String interpolation in SQL query detected.</p>
-
-                <dl className="lp-report-fields">
-                  <div>
-                    <dt>Why it matters</dt>
-                    <dd>Attackers can manipulate queries to read, modify, or delete database data.</dd>
-                  </div>
-                  <div>
-                    <dt>What to do</dt>
-                    <dd>Replace string interpolation with parameterized queries.</dd>
-                  </div>
-                </dl>
-
-                <div className="lp-report-actions">
-                  <span className="lp-accept">Apply fix</span>
-                  <span className="lp-dismiss">Dismiss</span>
-                  <span className="lp-report-note">A fix is checked before it is written.</span>
-                </div>
-              </article>
-            </div>
-
-            <div className="lp-more">
-              <p>
-                <b>The same file, five more findings:</b> hardcoded credential · blocking I/O in an
-                async function · unresolved TODO · nested loop · console statement in Python.
-              </p>
-            </div>
-          </div>
+          <p className="lp-caption-note">
+            Real captures from the current development build. The desktop and VS Code captures
+            use buggy_example.py from the samples folder.
+          </p>
         </section>
 
         <section className="lp-section lp-limits" id="limits" aria-labelledby="limits-title">
@@ -314,7 +314,7 @@ export function LandingPage() {
           <div className="lp-limit-grid">
             {limits.map((item) => (
               <article className="lp-limit" key={item.title}>
-                <span className="lp-limit-flag">Not built</span>
+                <span className="lp-limit-flag">Limit</span>
                 <h3>{item.title}</h3>
                 <p>{item.text}</p>
               </article>
@@ -347,25 +347,26 @@ export function LandingPage() {
             <p className="cd-eyebrow">Plans</p>
             <h2 id="plans-title">
               Free while it is a development build.
-              <span>Pro is not for sale.</span>
+              <span>Pro is planned, not for sale.</span>
             </h2>
           </div>
 
           <div className="lp-plans">
             <article className="lp-plan">
               <div className="lp-plan-top">
-                <span className="lp-tag">Free</span>
+                <span className="lp-tag">Free · available now</span>
                 <h3>$0</h3>
-                <p>For one developer, on their own machine.</p>
+                <p>For one developer, on their own machine. No card and no account needed.</p>
               </div>
               <ul>
-                <li>Findings on the open file, in VS Code</li>
-                <li>Workspace scan with a set file limit</li>
-                <li>Fixes with syntax check and rollback</li>
-                <li>Desktop app and hosted dashboard</li>
+                <li>Browser demo: up to 60 checks per hour</li>
+                <li>Desktop app: single-file and folder scans on your computer</li>
+                <li>VS Code and Cursor extension with inline findings and Quick Fix</li>
+                <li>Fixes with diff, backup, syntax check and rollback</li>
+                <li>Web dashboard with GitHub sign-in and repository scans within limits</li>
               </ul>
-              <a className="cd-btn cd-btn--ink" href="/login">
-                Find issues for free
+              <a className="cd-btn cd-btn--ink" href="#demo">
+                Try the demo
               </a>
             </article>
 
@@ -373,18 +374,91 @@ export function LandingPage() {
               <div className="lp-plan-top">
                 <span className="lp-tag">Pro · planned</span>
                 <h3>Not for sale</h3>
-                <p>For teams that share one review standard.</p>
+                <p>
+                  Planned price: $9 per month when it ships. Nothing is charged today and there is
+                  no checkout.
+                </p>
               </div>
               <ul>
-                <li>Shared rules and team review history</li>
-                <li>Hosted scans for private repositories</li>
-                <li>Priority support</li>
-                <li>Billing is not connected; nothing is charged</li>
+                <li>More hosted repository scans and scan history</li>
+                <li>Pull-request annotations and scheduled rescans</li>
+                <li>Shared rules and review history for small teams, later</li>
+                <li>Priority rules and stack packs</li>
+                <li>One flat price: no credits and no per-scan meter</li>
               </ul>
-              <a className="cd-btn cd-btn--ghost" href="mailto:onsundevelopers@gmail.com">
-                Ask about it
+              <a
+                className="cd-btn cd-btn--ghost"
+                href="mailto:onsundevelopers@gmail.com?subject=Codle%20Pro"
+              >
+                Tell me what you need
               </a>
             </article>
+          </div>
+        </section>
+
+        <section className="lp-section lp-install" id="install" aria-labelledby="install-title">
+          <div className="lp-head">
+            <p className="cd-eyebrow">Install</p>
+            <h2 id="install-title">
+              Download. Unzip. Open.
+              <span>Unsigned test builds, with the steps to match.</span>
+            </h2>
+            <p className="lp-head-note">
+              These builds are not signed yet. Follow the steps below to open them on the first
+              try. Signed and notarized builds are the next release step.
+            </p>
+          </div>
+
+          <div className="lp-install-grid">
+            {installSteps.map((item, index) => (
+              <article className="lp-install-card" key={item.os}>
+                <span className="lp-install-num">0{index + 1}</span>
+                <h3>{item.os}</h3>
+                <p>{item.text}</p>
+              </article>
+            ))}
+          </div>
+
+          <div className="lp-install-extra">
+            <p>
+              <strong>VS Code and Cursor:</strong> download the .vsix, open the Extensions view,
+              choose <em>Install from VSIX…</em> and pick the file. Keep the Codle desktop app open
+              while you use the extension today.
+            </p>
+            <div className="lp-install-links">
+              <a href="/downloads/codle-0.1.0.vsix" download>
+                VS Code / Cursor extension (.vsix)
+              </a>
+              <a href="/downloads/SHA256SUMS.txt" target="_blank" rel="noreferrer">
+                SHA-256 checksums
+              </a>
+              <a
+                href="https://github.com/onsundevelopers-prog/codle"
+                target="_blank"
+                rel="noreferrer"
+              >
+                Source on GitHub
+              </a>
+            </div>
+          </div>
+        </section>
+
+        <section className="lp-section lp-faq" id="faq" aria-labelledby="faq-title">
+          <div className="lp-head">
+            <p className="cd-eyebrow">Questions</p>
+            <h2 id="faq-title">
+              The short answers.
+              <span>Before you download or paste code.</span>
+            </h2>
+          </div>
+
+          <div className="lp-faq-list">
+            {faqs.map((item) => (
+              <details className="lp-faq-item" key={item.q}>
+                <summary>{item.q}</summary>
+                <p>{item.a}</p>
+              </details>
+            ))}
           </div>
         </section>
 
@@ -406,16 +480,10 @@ export function LandingPage() {
               </p>
             </div>
             <div className="lp-cta-actions">
-              <ShinyButton
-                size="lg"
-                className="lp-primary"
-                onClick={() => window.location.assign("/login")}
-              >
-                Find issues for free
+              <ShinyButton size="lg" className="lp-primary" onClick={goToDemo}>
+                Try it on your code
               </ShinyButton>
-              <a className="cd-btn cd-btn--onDark" href="mailto:onsundevelopers@gmail.com">
-                Email the founder
-              </a>
+              <DownloadMenu />
             </div>
           </div>
         </section>
@@ -431,19 +499,36 @@ export function LandingPage() {
               <b>Codle</b>
               <span className="lp-build">Development build</span>
             </a>
-            <p>Rule-backed code review and safe repair, in development.</p>
+            <p>Rule-backed code review and safe repair for VS Code, Cursor and the desktop app.</p>
           </div>
           <div className="lp-footer-cols">
             <div>
               <h4>Product</h4>
-              <a href="#what">What it does</a>
-              <a href="#finding">A real finding</a>
-              <a href="#how">How it works</a>
+              <a href="#demo">Try the demo</a>
+              <a href="#surfaces">Surfaces</a>
+              <a href="#limits">Limits</a>
               <a href="#plans">Plans</a>
+              <a href="#faq">Questions</a>
             </div>
             <div>
-              <h4>Status</h4>
-              <a href="#limits">What is not built</a>
+              <h4>Install</h4>
+              <a href="#install">Install steps</a>
+              <a href="/downloads/codle-0.1.0.vsix" download>
+                VS Code / Cursor extension
+              </a>
+              <a href="/downloads/SHA256SUMS.txt" target="_blank" rel="noreferrer">
+                SHA-256 checksums
+              </a>
+              <a
+                href="https://github.com/onsundevelopers-prog/codle"
+                target="_blank"
+                rel="noreferrer"
+              >
+                Source on GitHub
+              </a>
+            </div>
+            <div>
+              <h4>More</h4>
               <a href="/login">Sign in</a>
               <a href="mailto:onsundevelopers@gmail.com">Contact</a>
             </div>

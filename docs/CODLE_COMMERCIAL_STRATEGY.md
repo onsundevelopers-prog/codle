@@ -1,5 +1,11 @@
 # Codle Commercial Strategy
 
+> Update (December 17, 2026): the 90-day plan now targets solo developers
+> and indie builders first, with a free core, a no-sign-in browser demo and a
+> planned Pro plan at $9/month when it ships. The team/agency segment below
+> stays a later phase. See `docs/CODLE_MARKETING_PLAN.md` and
+> `docs/CODLE_DEVELOPMENT_PLAN.md`.
+
 ## Recommended first segment
 
 **Small software companies and agencies with 3–30 developers that maintain

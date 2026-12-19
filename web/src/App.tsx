@@ -8,6 +8,7 @@ import { ScanPage } from "@/pages/ScanPage";
 import { LoginPage } from "@/pages/LoginPage";
 import { AuthCallbackPage } from "@/pages/AuthCallbackPage";
 import { DashboardPage } from "@/pages/DashboardPage";
+import { WorkspacePage } from "@/pages/WorkspacePage";
 
 function NotFoundPage() {
   return (
@@ -84,6 +85,14 @@ export default function App() {
             element={
               <RequireSession>
                 <DashboardPage />
+              </RequireSession>
+            }
+          />
+          <Route
+            path="/workspaces/:workspaceId"
+            element={
+              <RequireSession>
+                <WorkspacePage />
               </RequireSession>
             }
           />
