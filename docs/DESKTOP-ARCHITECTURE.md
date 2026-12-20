@@ -73,6 +73,49 @@ work before any sign-in, so file checks run on a local engine instead.
 - The file is only written when a token exists (`CODLE_CORE_URL` reuse needs
   `CODLE_CORE_TOKEN`).
 
+## Visual map window
+
+- The map screen is the built web app (`web/dist` in development,
+  `resources/web` in packaged builds). `extraResources` copies `../web/dist`
+  to `resources/web`; the signed-desktop workflow builds the web app first.
+  `npm run check:web` fails fast when `web/dist/index.html` is missing.
+- `map:open` resolves the folder path, reuses a local workspace whose
+  `root_path` matches, or calls `POST /api/v1/workspaces/local` with the local
+  token. It then opens or reuses a `BrowserWindow` at
+  `/workspaces/<workspace-id>`.
+- `startMapServer()` listens on a random `127.0.0.1` port. It serves static
+  files from the web build with path traversal checks and SPA fallback. It
+  proxies only `/api/` paths to the local engine, and only when the request
+  carries the desktop local token. Other local processes cannot use it as an
+  open proxy.
+- `desktop/electron/map-preload.cjs` is a narrow sandboxed bridge. It reads the
+  local token once with `ipcRenderer.sendSync("web:session")` (only the map
+  window can get a value), and exposes `openInBrowser` and `close`. The web
+  client keeps the injected token in memory. Navigation in the map window is
+  limited to the map server origin; new https windows open in the system
+  browser.
+- "Open in browser" creates a one-time key that expires after two minutes. The
+  loopback page stores the per-run local token in `localStorage` under
+  `codle.local.v1` and redirects to the map. The token never appears in the
+  browser URL. Local maps hide the dashboard link because the dashboard uses
+  hosted sign-in endpoints.
+- Map buttons appear in the capability bar after a folder scan, in the tour
+  header, and in the clean-folder actions. A single-file scan has no folder
+  map until the folder is scanned.
+- Saved maps come from the local engine database (`core.db` inside
+  `userData`), so they persist across restarts. `maps:saved` returns local
+  workspaces as `{ id, name, root, updatedAt, boards, cards }`.
+- `map:open-saved` opens a saved map by workspace id. It starts the local
+  engine before it loads the page, so the map window always gets a session
+  token from its preload.
+- The welcome screen shows a "Saved maps" list when it is not empty. The list
+  refreshes on app start, when the window regains focus, and when the map
+  window closes (`maps:changed`). Deleting a map closes the map window and
+  removes the entry from the list.
+- A rejected local browser token does not redirect to the hosted sign-in. The
+  map page shows "The map session ended" and asks the user to open the map from
+  the desktop app.
+
 ## Open in editor
 
 - `editors:list` returns VS Code and/or Cursor when found in a standard install

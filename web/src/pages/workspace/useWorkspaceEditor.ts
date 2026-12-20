@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ApiError, errorMessage } from "@/lib/api";
+import { desktopSession } from "@/lib/desktop";
 import {
   applyProposal as applyProposalApi,
   createProposal as createProposalApi,
@@ -349,13 +350,28 @@ export function useWorkspaceEditor(token: string | undefined, workspaceId: strin
   async function deleteMap() {
     if (!token || deleting) return;
     const confirmed = window.confirm(
-      "Delete this map for your account? The files in the repository are not changed. This cannot be undone."
+      meta.source === "local"
+        ? "Delete this map? The files in your folder are not changed. This cannot be undone."
+        : "Delete this map for your account? The files in the repository are not changed. This cannot be undone."
     );
     if (!confirmed) return;
     setDeleting(true);
     setActionError(null);
     try {
       await deleteWorkspaceApi(token, workspaceId);
+      const desktop = desktopSession();
+      if (desktop?.token) {
+        if (desktop.close) {
+          await desktop.close();
+          return;
+        }
+        window.location.replace("/");
+        return;
+      }
+      if (meta.source === "local") {
+        window.location.replace("/");
+        return;
+      }
       navigate("/dashboard");
     } catch (err) {
       setActionError(errorMessage(err, "The map could not be deleted."));

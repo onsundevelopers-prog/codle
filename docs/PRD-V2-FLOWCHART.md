@@ -13,8 +13,10 @@ at `/workspaces/:workspaceId`, source viewer, rescan diff that keeps user edits,
 proposal flow with impact analysis, risks, plan and docs diff, patch download
 for GitHub maps, and local apply with confirmation, backup, syntax checks
 where supported, written-content check, rollback and permission/newline
-preservation. Multiple fix options with trade-offs are exposed in
-scan detail and the browser demo.
+preservation. The map opens in the browser from the dashboard and in the
+desktop app after a folder scan ("Visual map" or "Map this folder"); the desktop
+map window has an "Open in browser" button for local maps. Multiple fix options
+with trade-offs are exposed in scan detail and the browser demo.
 
 Not in this pass: AI code diffs without a configured provider (the API returns
 `needs_ai` and never invents a diff), GitHub branch or pull request creation,
@@ -185,11 +187,16 @@ Each pre-made board is a starting point. Users can:
 
 ### 7.8 Surfaces
 
-- **Desktop**: new "Map" entry after onboarding. The existing tour stays as the
-  quick check. A button on the tour card: "Map this folder".
+- **Desktop** (implemented): "Visual map" in the capability bar after a folder
+  scan, plus "Map this folder" in the tour and clean-folder views. It opens the
+  map in an app window. Saved local maps are listed on the welcome screen so
+  they can be reopened after a restart. The existing tour stays as the quick
+  check.
 - **VS Code extension** (later in V2.x): open the map at the current file's
   card.
-- **Web**: view a shared board read-only; editing can follow after V2.0.
+- **Web** (implemented): dashboard entry points and `/workspaces/:workspaceId`
+  for GitHub maps, and local maps opened from the desktop in the browser.
+  Shared read-only links are still later work.
 
 ## 8. Data model
 

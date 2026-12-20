@@ -68,6 +68,8 @@ The largest vision gaps are:
 - #2, #3, #4, #5, #6, #10, #12: implemented and tested with a real repository scan and browser check. Boards generate from real facts; data model appears only when SQL tables exist.
 - #7, #8, #9: implemented. GitHub maps get a patch download; desktop local folders in local mode get apply with backup, syntax checks where supported, written-content check, rollback, and permission/newline preservation (backend tests). Rescan does card-level sync and keeps user edits.
 - Review pass (December 19, 2026): local workspace creation now requires the desktop local token; `.env` values and key files are kept out of source reads, proposal context and graph text; applied cards and links leave the pending set; post-apply map refresh errors return a warning; dead helpers and placeholder tests were removed.
+- Desktop and browser access (December 19, 2026): the desktop app opens the visual map for a scanned folder in an app window (`map:open`, loopback web server, sandboxed map preload). The map window has an "Open in browser" action that starts a one-time local session. Browser dashboard maps for GitHub scans are unchanged.
+- Map review and saved maps (December 20, 2026): the welcome screen lists saved local maps from the engine database, so users can reopen maps after a restart. The list refreshes on focus and when the map window closes. Deleting a map removes its entry. Opening a saved map starts the engine first, so the map window always gets its token. A rejected local browser token shows "The map session ended" instead of the hosted sign-in. The local delete prompt now names the folder.
 - #11: implemented. Solutions with trade-offs are returned by the scan detail API and demo endpoint, and shown in the web dashboard and browser demo.
 - #13: partially implemented. Rescan diffs cards and connectors without losing user edits, but still downloads repository source again.
 - #1, #14, #15, #16, #17, #18, #19, #20, #21: unchanged or external. #18 passed on a throwaway local PostgreSQL server (schema v3 + workspace store); no hosted Supabase project is connected. #19 reuses AI provider resolution for implementation proposals and returns `needs_ai` when no key exists.
@@ -143,6 +145,10 @@ Completed environment checks this pass:
 | Production boot | `cd backend && .venv/bin/python test_production_boot.py` | pass: ALL PRODUCTION BOOT TESTS PASSED | 2026-12-19 |
 | Web lint | `cd web && npm run lint` | pass: 0 errors, 0 warnings | 2026-12-19 |
 | Web build | `cd web && npm run build` | pass: TypeScript and Vite build succeeded | 2026-12-19 |
+| Desktop typecheck | `cd desktop && npm run typecheck` | pass | 2026-12-19 |
+| Desktop build | `cd desktop && npm run build` | pass: main bundle and renderer built | 2026-12-19 |
+| Desktop map main smoke | Ad hoc Node harness with a stubbed Electron window and fake local core | pass: workspace reuse/create call, SPA serving, traversal refusal, token-gated `/api` proxy, POST forwarding, one-time browser session, wrong-window refusal | 2026-12-19 |
+| Desktop map window (real Electron) | Playwright launch of `desktop` with Electron 33.4.11 under Xvfb and `backend/.venv` | pass: folder scan, 4-card capability bar, map window (2 boards, 3 cards), add note + edit + autosave, rescan kept user card, Open in browser one-time key (token out of URL, 401 without token, traversal 403), close bridge, restart shows Saved maps, reopen keeps edits, delete closes the window and removes the entry, next restart stays deleted | 2026-12-20 |
 | Browser check | Seeded real OWASP/NodeGoat scan map, Vite dev server + API | pass: 5 boards, canvas loaded, note add/edit, drag between columns, connect, undo/redo, autosave versions, source viewer with real lines, docs proposal + patch download, `needs_ai` implementation proposal, rescan kept user card, dashboard maps list, scan solutions, hash scroll; no console errors | 2026-12-19 |
 
 ## 6. Known limits to state honestly
@@ -152,4 +158,5 @@ Completed environment checks this pass:
 - Sensitive paths (`.env*`, `.ssh`, key files such as `.pem`/`.key`/`id_rsa`) are blocked from source reads and proposal context. The local graph keeps only env variable names.
 - Implementation code diffs require an AI provider. Without one, Codle returns the impact analysis, plan and a documentation diff.
 - Rescan rebuilds the graph from the repository, then applies a card-level incremental diff. It does not yet avoid re-downloading unchanged repo files.
+- The desktop map window was checked in a real Electron 33 session on Linux (Xvfb) with the local Python engine. Windows, macOS, packaged installers and the "Open in browser" handoff to a real system browser were not checked in this workspace; the session page link and API calls were checked with HTTP requests.
 - Architecture heuristics are based on static import, route, env and SQL parsing. They can miss dynamic imports and runtime wiring.

@@ -18,6 +18,7 @@ import {
   IconFile,
   IconFolder,
   IconGithub,
+  IconMap,
   IconSparkle,
   IconWrench,
   languageLabel,
@@ -39,6 +40,8 @@ export type Capabilities = {
   onOpenExtensions: () => void;
   github: GithubStatus | null;
   onOpenGithub: () => void;
+  mapOpening: boolean;
+  onOpenMap: () => void;
 };
 
 type TourProps = {
@@ -296,7 +299,15 @@ function CodeCard({
 }
 
 export function CapabilityBar({ capabilities }: { capabilities: Capabilities }) {
-  const { project, projectScanning, progress, extensionsCount, extensionsLoading, github } = capabilities;
+  const {
+    project,
+    projectScanning,
+    progress,
+    extensionsCount,
+    extensionsLoading,
+    github,
+    mapOpening,
+  } = capabilities;
 
   const projectStatus = projectScanning
     ? progress.total > 0
@@ -342,6 +353,25 @@ export function CapabilityBar({ capabilities }: { capabilities: Capabilities }) 
             Scan
           </button>
         )}
+      </div>
+
+      <div className="cap">
+        <span className="cap-icon">
+          <IconMap size={17} />
+        </span>
+        <div className="cap-text">
+          <strong>Visual map</strong>
+          <span>{project ? "Editable boards" : "Scan a folder first"}</span>
+        </div>
+        <button
+          type="button"
+          className="btn btn-quiet btn-xs"
+          onClick={capabilities.onOpenMap}
+          disabled={!project || mapOpening}
+          title={project ? "Open the visual map" : "Scan a folder first"}
+        >
+          {mapOpening ? "Opening…" : "Open map"}
+        </button>
       </div>
 
       <div className="cap">
@@ -605,11 +635,24 @@ export function Tour({
             </button>
           ) : null}
         </div>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={onOpenFile}>
-          <IconFile size={14} />
-          Open another file
-          <kbd className="kbd kbd-dark">{shortcut}</kbd>
-        </button>
+        <div className="tour-head-actions">
+          {capabilities.project ? (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={capabilities.onOpenMap}
+              disabled={capabilities.mapOpening}
+            >
+              <IconMap size={14} />
+              {capabilities.mapOpening ? "Opening map…" : "Map this folder"}
+            </button>
+          ) : null}
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onOpenFile}>
+            <IconFile size={14} />
+            Open another file
+            <kbd className="kbd kbd-dark">{shortcut}</kbd>
+          </button>
+        </div>
       </header>
 
       <div className="tour-title-wrap">
@@ -865,7 +908,16 @@ export function CleanFolder({
           a single file to see the full tour.
         </p>
         <div className="clean-actions">
-          <button type="button" className="btn btn-signal btn-sm" onClick={onOpenFile}>
+          <button
+            type="button"
+            className="btn btn-signal btn-sm"
+            onClick={capabilities.onOpenMap}
+            disabled={capabilities.mapOpening}
+          >
+            <IconMap size={14} />
+            {capabilities.mapOpening ? "Opening map…" : "Map this folder"}
+          </button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onOpenFile}>
             <IconFile size={14} />
             Open a file…
           </button>

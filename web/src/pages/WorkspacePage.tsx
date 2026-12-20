@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   Check,
   Code2,
+  ExternalLink,
   Link2,
   Map as MapIcon,
   Maximize2,
@@ -19,7 +20,8 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import { readToken } from "@/lib/api";
+import { isLocalSession, readToken } from "@/lib/api";
+import { desktopSession } from "@/lib/desktop";
 import "./workspace/workspace-base.css";
 import "./workspace/workspace-canvas.css";
 import "./workspace/workspace-panels.css";
@@ -48,6 +50,9 @@ export function WorkspacePage() {
   const { workspaceId = "" } = useParams();
   const navigate = useNavigate();
   const token = readToken();
+  const desktop = desktopSession();
+  const embedded = Boolean(desktop?.token);
+  const localBrowser = !embedded && isLocalSession();
   const editor = useWorkspaceEditor(token, workspaceId);
   const {
     loading,
@@ -384,7 +389,29 @@ export function WorkspacePage() {
     return () => window.removeEventListener("keydown", onKeyDown);
   });
 
-  if (!token) return null;
+  async function openInBrowser() {
+    if (!desktop?.openInBrowser) return;
+    try {
+      const result = await desktop.openInBrowser(workspaceId);
+      if (result.ok === false) {
+        setActionError(result.error || "The map could not be opened in your browser.");
+      }
+    } catch (error) {
+      setActionError(
+        error instanceof Error && error.message
+          ? error.message
+          : "The map could not be opened in your browser."
+      );
+    }
+  }
+
+  async function closeDesktopMap() {
+    try {
+      await desktop?.close?.();
+    } catch {
+      // The window is already closing.
+    }
+  }
 
   const sortedBoards = [...boards].sort((a, b) => a.position - b.position);
   const saveLabel =
@@ -407,19 +434,34 @@ export function WorkspacePage() {
     );
   }
 
-  if (loadError) {
+  // A rejected local token clears the session. Do not send the browser to the
+  // hosted sign-in, which cannot open a local map.
+  const sessionEnded = !token;
+  if (loadError || sessionEnded) {
     return (
       <div className="wpc">
         <div className="wpc-center" role="alert">
-          <h1>The map could not be loaded</h1>
-          <p>{loadError}</p>
+          <h1>{sessionEnded ? "The map session ended" : "The map could not be loaded"}</h1>
+          <p>
+            {sessionEnded
+              ? "Local maps open from the Codle desktop app. Open the map again there to start a new session."
+              : loadError}
+          </p>
           <div className="wpc-center-actions">
-            <button type="button" className="wpc-btn wpc-btn--primary" onClick={() => void loadWorkspace(true)}>
-              Try again
-            </button>
-            <button type="button" className="wpc-btn" onClick={() => navigate("/dashboard")}>
-              Back to dashboard
-            </button>
+            {sessionEnded ? null : (
+              <button type="button" className="wpc-btn wpc-btn--primary" onClick={() => void loadWorkspace(true)}>
+                Try again
+              </button>
+            )}
+            {embedded ? (
+              <button type="button" className="wpc-btn" onClick={() => void closeDesktopMap()}>
+                Close window
+              </button>
+            ) : localBrowser || sessionEnded ? null : (
+              <button type="button" className="wpc-btn" onClick={() => navigate("/dashboard")}>
+                Back to dashboard
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -430,10 +472,14 @@ export function WorkspacePage() {
     <div className="wpc">
       <header className="wpc-topbar">
         <div className="wpc-topbar-left">
-          <button type="button" className="wpc-btn wpc-btn--ghost" onClick={() => navigate("/dashboard")}>
-            <ArrowLeft size={14} /> Dashboard
-          </button>
-          <span className="wpc-vr" />
+          {!embedded && meta.source !== "local" ? (
+            <>
+              <button type="button" className="wpc-btn wpc-btn--ghost" onClick={() => navigate("/dashboard")}>
+                <ArrowLeft size={14} /> Dashboard
+              </button>
+              <span className="wpc-vr" />
+            </>
+          ) : null}
           <span className="wpc-brand">
             <MapIcon size={15} />
             <span className="wpc-name" title={meta.name}>
@@ -470,6 +516,11 @@ export function WorkspacePage() {
           >
             <Trash2 size={13} /> {deleting ? "Deleting…" : "Delete"}
           </button>
+          {desktop?.openInBrowser ? (
+            <button type="button" className="wpc-btn wpc-btn--sm" onClick={() => void openInBrowser()}>
+              <ExternalLink size={13} /> Open in browser
+            </button>
+          ) : null}
           <button type="button" className="wpc-btn wpc-btn--primary" onClick={openProposalDrawer}>
             <Code2 size={14} /> Propose
           </button>

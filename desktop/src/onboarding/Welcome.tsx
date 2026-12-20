@@ -1,5 +1,6 @@
 import appIcon from "../assets/app-icon.png";
-import { IconFile, IconFolder, IconShield, IconSparkle, IconWrench } from "../ui";
+import type { SavedMap } from "../types";
+import { IconFile, IconFolder, IconMap, IconShield, IconSparkle, IconWrench } from "../ui";
 
 type Props = {
   version: string;
@@ -8,9 +9,26 @@ type Props = {
   busy: boolean;
   onOpenFile: () => void;
   onOpenFolder: () => void;
+  savedMaps: SavedMap[] | null;
+  savedMapsError: string | null;
+  openingMapId: string | null;
+  onOpenSavedMap: (workspaceId: string) => void;
+  onRetryMaps: () => void;
 };
 
-export function Welcome({ version, shortcut, engine, busy, onOpenFile, onOpenFolder }: Props) {
+export function Welcome({
+  version,
+  shortcut,
+  engine,
+  busy,
+  onOpenFile,
+  onOpenFolder,
+  savedMaps,
+  savedMapsError,
+  openingMapId,
+  onOpenSavedMap,
+  onRetryMaps,
+}: Props) {
   return (
     <section className="welcome" aria-labelledby="welcome-title">
       <div className="welcome-inner">
@@ -57,6 +75,48 @@ export function Welcome({ version, shortcut, engine, busy, onOpenFile, onOpenFol
             AI only if you ask
           </li>
         </ul>
+
+        {savedMapsError ? (
+          <div className="saved-maps-note" role="status">
+            <span>Saved maps could not be loaded.</span>
+            <button type="button" className="link-btn" onClick={onRetryMaps}>
+              Retry
+            </button>
+          </div>
+        ) : savedMaps && savedMaps.length > 0 ? (
+          <section className="saved-maps" aria-label="Saved maps">
+            <div className="saved-maps-head">
+              <span>Saved maps</span>
+              <span>{savedMaps.length === 1 ? "1 map" : `${savedMaps.length} maps`}</span>
+            </div>
+            <ul className="saved-map-list">
+              {savedMaps.map((item) => (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    className="saved-map-row"
+                    onClick={() => onOpenSavedMap(item.id)}
+                    disabled={openingMapId !== null}
+                    title={`Open ${item.name}`}
+                  >
+                    <span className="cap-icon saved-map-icon">
+                      <IconMap size={16} />
+                    </span>
+                    <span className="saved-map-text">
+                      <strong>{item.name}</strong>
+                      <span title={item.root}>{item.root || "Local folder"}</span>
+                    </span>
+                    <span className="saved-map-meta">
+                      {item.boards} {item.boards === 1 ? "board" : "boards"} · {item.cards}{" "}
+                      {item.cards === 1 ? "card" : "cards"}
+                    </span>
+                    <span className="saved-map-open">{openingMapId === item.id ? "Opening…" : "Open"}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
 
         <p className="welcome-foot" role="status">
           <span

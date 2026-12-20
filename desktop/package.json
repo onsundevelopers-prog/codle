@@ -9,9 +9,10 @@
     "dev": "npm run build:main && concurrently -k \"vite --port 5174\" \"wait-on http://127.0.0.1:5174 && cross-env CODLE_DEV_SERVER_URL=http://127.0.0.1:5174 electron .\"",
     "build": "tsc --noEmit && npm run build:main && vite build",
     "typecheck": "tsc --noEmit",
+    "check:web": "node -e \"const fs=require('fs');const path=require('path');const file=path.resolve(process.cwd(),'..','web','dist','index.html');if(!fs.existsSync(file)){console.error('Build the web app first: cd web && npm run build');process.exit(1)}\"",
     "start": "npm run build && electron .",
-    "pack": "npm run build && electron-builder --dir",
-    "dist": "npm run build && electron-builder"
+    "pack": "npm run build && npm run check:web && electron-builder --dir",
+    "dist": "npm run build && npm run check:web && electron-builder"
   },
   "devDependencies": {
     "@codle/core": "file:../packages/codle-core",
@@ -41,6 +42,7 @@
       "dist-renderer/**/*",
       "electron/main.bundle.cjs",
       "electron/preload.cjs",
+      "electron/map-preload.cjs",
       "electron/icon.png",
       "package.json"
     ],
@@ -48,6 +50,10 @@
       {
         "from": "resources/core",
         "to": "core"
+      },
+      {
+        "from": "../web/dist",
+        "to": "web"
       }
     ],
     "win": {

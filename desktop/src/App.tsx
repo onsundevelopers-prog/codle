@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { AppConfig, ExtensionInfo, FileScanResult, ScanProgress } from "@codle/core";
 import appIcon from "./assets/app-icon.png";
-import type { AppInfo, EditorApp, GithubPending, GithubStatus, SecretStatus } from "./types";
+import type { AppInfo, EditorApp, GithubPending, GithubStatus, SavedMap, SecretStatus } from "./types";
 import {
   basenameOf,
   dirOf,
@@ -169,6 +169,10 @@ export function App() {
   const [project, setProject] = useState<ProjectSummary | null>(null);
   const [progress, setProgress] = useState<ScanProgress>(EMPTY_PROGRESS);
   const [projectScanning, setProjectScanning] = useState(false);
+  const [mapOpening, setMapOpening] = useState(false);
+  const [savedMaps, setSavedMaps] = useState<SavedMap[] | null>(null);
+  const [savedMapsError, setSavedMapsError] = useState<string | null>(null);
+  const [openingSavedId, setOpeningSavedId] = useState<string | null>(null);
   const [sheet, setSheet] = useState<SheetKind>(null);
   const [picking, setPicking] = useState(false);
   const [session, setSession] = useState(0);
@@ -191,6 +195,31 @@ export function App() {
     }
     toastTimer.current = window.setTimeout(() => setToast(null), 5000);
   }, []);
+
+  const loadSavedMaps = useCallback(async () => {
+    if (!api) return;
+    try {
+      const maps = await api.savedMaps();
+      setSavedMaps(maps);
+      setSavedMapsError(null);
+    } catch (error) {
+      setSavedMapsError(messageOf(error));
+    }
+  }, [api]);
+
+  useEffect(() => {
+    if (!api) return;
+    void loadSavedMaps();
+    // Refresh when the map window closes, and when the user returns to this
+    // window after editing a map. The map window close covers a deleted map.
+    const onFocus = () => void loadSavedMaps();
+    window.addEventListener("focus", onFocus);
+    const offMapsChanged = api.onMapsChanged(() => void loadSavedMaps());
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      offMapsChanged();
+    };
+  }, [api, loadSavedMaps]);
 
   useEffect(() => {
     if (!api) return;
@@ -372,6 +401,32 @@ export function App() {
     }
   }
 
+  async function openVisualMap() {
+    if (!api || !project || mapOpening) return;
+    setMapOpening(true);
+    try {
+      await api.openMap(project.root);
+      void loadSavedMaps();
+    } catch (error) {
+      showToast(messageOf(error));
+    } finally {
+      setMapOpening(false);
+    }
+  }
+
+  async function openSavedMap(workspaceId: string) {
+    if (!api || openingSavedId) return;
+    setOpeningSavedId(workspaceId);
+    try {
+      await api.openSavedMap(workspaceId);
+    } catch (error) {
+      showToast(messageOf(error));
+      void loadSavedMaps();
+    } finally {
+      setOpeningSavedId(null);
+    }
+  }
+
   async function inspectExtensions() {
     if (!api || extensionsLoading) return;
     setExtensionsLoading(true);
@@ -499,6 +554,8 @@ export function App() {
       setGithubMessage(null);
       setSheet("github");
     },
+    mapOpening,
+    onOpenMap: () => void openVisualMap(),
   };
 
   let content: ReactNode = null;
@@ -511,6 +568,11 @@ export function App() {
         busy={picking}
         onOpenFile={() => void pickFile()}
         onOpenFolder={() => void pickFolder()}
+        savedMaps={savedMaps}
+        savedMapsError={savedMapsError}
+        openingMapId={openingSavedId}
+        onOpenSavedMap={(workspaceId) => void openSavedMap(workspaceId)}
+        onRetryMaps={() => void loadSavedMaps()}
       />
     );
   } else if (phase.kind === "scanning") {

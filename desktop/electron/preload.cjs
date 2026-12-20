@@ -23,6 +23,14 @@ contextBridge.exposeInMainWorld("codle", {
   editors: () => invoke("editors:list"),
   openInEditor: (filePath, line, column, editor) =>
     invoke("editor:open", { filePath, line, column, editor }),
+  openMap: (root) => invoke("map:open", { root }),
+  savedMaps: () => invoke("maps:saved"),
+  openSavedMap: (workspaceId) => invoke("map:open-saved", { workspaceId }),
+  onMapsChanged: (callback) => {
+    const listener = () => callback();
+    ipcRenderer.on("maps:changed", listener);
+    return () => ipcRenderer.removeListener("maps:changed", listener);
+  },
   getSettings: () => invoke("settings:get"),
   saveSettings: (config) => invoke("settings:set", { config }),
   secretStatus: () => invoke("secrets:status"),

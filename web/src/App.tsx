@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { AppShell, MacMenuBar, MacWindow } from "@/components/ui/glass";
 import { onUnauthorized, readToken } from "@/lib/api";
+import { desktopSession } from "@/lib/desktop";
 import { LandingPage } from "@/pages/LandingPage";
 import { ScanPage } from "@/pages/ScanPage";
 import { LoginPage } from "@/pages/LoginPage";
@@ -51,7 +52,11 @@ function SessionWatcher() {
   const navigate = useNavigate();
   useEffect(
     () =>
-      onUnauthorized(() => {
+      onUnauthorized(({ local }) => {
+        // The desktop map window has no web sign-in. Keep the page error visible.
+        if (desktopSession()?.token) return;
+        // A local browser map cannot use the hosted sign-in. It shows a note.
+        if (local) return;
         const path = window.location.pathname;
         if (path === "/login" || path === "/auth/callback") return;
         navigate("/login", { replace: true });

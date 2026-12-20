@@ -71,6 +71,15 @@ export interface OpenInEditorResult {
   editor: string;
 }
 
+export interface SavedMap {
+  id: string;
+  name: string;
+  root: string;
+  updatedAt: string;
+  boards: number;
+  cards: number;
+}
+
 export interface ConfirmApplyInfo {
   title?: string;
   message?: string;
@@ -92,6 +101,10 @@ export interface CodleApi {
   extensions(): Promise<ExtensionInfo[]>;
   editors(): Promise<EditorApp[]>;
   openInEditor(filePath: string, line: number, column: number, editor: string): Promise<OpenInEditorResult>;
+  openMap(root: string): Promise<{ opened: boolean; workspaceId: string }>;
+  savedMaps(): Promise<SavedMap[]>;
+  openSavedMap(workspaceId: string): Promise<{ opened: boolean; workspaceId: string }>;
+  onMapsChanged(callback: () => void): () => void;
   getSettings(): Promise<AppConfig>;
   saveSettings(config: AppConfig): Promise<AppConfig>;
   secretStatus(): Promise<SecretStatus>;

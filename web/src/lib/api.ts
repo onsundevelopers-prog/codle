@@ -1,3 +1,5 @@
+import { readDesktopToken } from "@/lib/desktop";
+
 // The Vite dev proxy forwards /api to the local backend, and vercel.json
 // routes /api/* to the backend service in production. The default is therefore
 // same-origin, which also keeps the session token out of cross-origin calls.
@@ -17,11 +19,18 @@ export const API_URL = resolveApiUrl(
 
 // The version suffix lets a future format change ignore old values.
 export const TOKEN_KEY = "codle.session.v1";
+// The local loopback engine uses a per-run token instead of a signed JWT. The
+// desktop app writes this key for the map page it opens in the system browser.
+export const LOCAL_TOKEN_KEY = "codle.local.v1";
 const UNAUTHORIZED_EVENT = "codle:unauthorized";
 
 // localStorage can throw (for example in private mode). A memory fallback keeps
 // the current tab usable instead of failing the whole sign-in.
 let memoryToken: string | null = null;
+// True when the last token read came from the local desktop bootstrap. The
+// hosted sign-in page cannot replace such a session, so a 401 must not send
+// the browser there.
+let localSessionActive = false;
 
 export class ApiError extends Error {
   readonly status: number;
@@ -88,6 +97,19 @@ export function isTokenExpired(token: string, skewSeconds = 30): boolean {
 }
 
 export function readToken(): string | undefined {
+  const desktopToken = readDesktopToken();
+  if (desktopToken) {
+    localSessionActive = false;
+    memoryToken = desktopToken;
+    return desktopToken;
+  }
+  const localToken = storageGet(LOCAL_TOKEN_KEY);
+  if (localToken) {
+    localSessionActive = true;
+    memoryToken = localToken;
+    return localToken;
+  }
+  localSessionActive = false;
   const stored = storageGet(TOKEN_KEY) ?? memoryToken;
   if (!stored) return undefined;
   if (isTokenExpired(stored)) {
@@ -99,13 +121,22 @@ export function readToken(): string | undefined {
 }
 
 export function saveToken(token: string): void {
+  localSessionActive = false;
   memoryToken = token;
   storageSet(TOKEN_KEY, token);
+  storageRemove(LOCAL_TOKEN_KEY);
 }
 
 export function clearToken(): void {
+  localSessionActive = false;
   memoryToken = null;
   storageRemove(TOKEN_KEY);
+  storageRemove(LOCAL_TOKEN_KEY);
+}
+
+/** True when the page uses a local desktop session (not a hosted sign-in). */
+export function isLocalSession(): boolean {
+  return localSessionActive;
 }
 
 /**
@@ -114,13 +145,18 @@ export function clearToken(): void {
  * cannot loop.
  */
 export function notifyUnauthorized(): void {
+  const local = localSessionActive;
   clearToken();
-  window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT));
+  window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT, { detail: { local } }));
 }
 
-export function onUnauthorized(listener: () => void): () => void {
-  window.addEventListener(UNAUTHORIZED_EVENT, listener);
-  return () => window.removeEventListener(UNAUTHORIZED_EVENT, listener);
+export function onUnauthorized(listener: (info: { local: boolean }) => void): () => void {
+  const handler = (event: Event) => {
+    const detail = (event as CustomEvent<{ local?: boolean }>).detail;
+    listener({ local: Boolean(detail && detail.local) });
+  };
+  window.addEventListener(UNAUTHORIZED_EVENT, handler);
+  return () => window.removeEventListener(UNAUTHORIZED_EVENT, handler);
 }
 
 export function isUnauthorized(error: unknown): boolean {

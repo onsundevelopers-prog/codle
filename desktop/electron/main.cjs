@@ -3,6 +3,7 @@ const { spawn, execFile } = require("node:child_process");
 const crypto = require("node:crypto");
 const fsSync = require("node:fs");
 const fs = require("node:fs/promises");
+const http = require("node:http");
 const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
@@ -33,6 +34,11 @@ let githubCancel = false;
 // so file checks need no account and no source code leaves the computer.
 let coreRuntime = null;
 let corePending = null;
+// Local web server for the visual map window. It serves the built web app and
+// forwards /api to the local engine with the per-run desktop token.
+let mapServer = null;
+let mapWindow = null;
+const mapBrowserSessions = new Map();
 
 function secretsPath() {
   return path.join(app.getPath("userData"), "secrets.json");
@@ -554,6 +560,437 @@ async function withCore(task) {
   }
 }
 
+/* Visual map window ----------------------------------------------------- */
+
+const WEB_MIME = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".map": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".ico": "image/x-icon",
+  ".woff": "font/woff",
+  ".woff2": "font/woff2",
+  ".ttf": "font/ttf",
+  ".txt": "text/plain; charset=utf-8",
+  ".md": "text/markdown; charset=utf-8",
+};
+
+function webDistDir() {
+  if (process.env.CODLE_WEB_DIST) {
+    return path.resolve(process.env.CODLE_WEB_DIST);
+  }
+  if (app.isPackaged) {
+    return path.join(process.resourcesPath, "web");
+  }
+  return path.resolve(__dirname, "..", "..", "web", "dist");
+}
+
+function scriptJson(value) {
+  return JSON.stringify(value)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/&/g, "\\u0026");
+}
+
+function sendMapJson(res, status, payload) {
+  const body = Buffer.from(JSON.stringify(payload));
+  res.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Content-Length": body.length,
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+  });
+  res.end(body);
+}
+
+function pruneMapBrowserSessions() {
+  const now = Date.now();
+  for (const [key, session] of mapBrowserSessions) {
+    if (!session || session.expiresAt <= now) {
+      mapBrowserSessions.delete(key);
+    }
+  }
+}
+
+function serveStaticMapFile(req, res, root, pathname) {
+  let decoded;
+  try {
+    decoded = decodeURIComponent(pathname);
+  } catch {
+    res.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" });
+    res.end("Bad request.");
+    return;
+  }
+  if (decoded.includes("\0")) {
+    res.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" });
+    res.end("Bad request.");
+    return;
+  }
+  const relative = decoded.replace(/^\/+/, "");
+  const indexFile = path.join(root, "index.html");
+  let file = path.resolve(root, relative);
+  if (file !== root && !file.startsWith(`${root}${path.sep}`)) {
+    res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8" });
+    res.end("Forbidden.");
+    return;
+  }
+  let stat = null;
+  try {
+    stat = fsSync.statSync(file);
+  } catch {
+    stat = null;
+  }
+  if (!stat || !stat.isFile()) {
+    // Unknown routes go to the app shell; missing assets stay 404.
+    if (path.extname(relative)) {
+      res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+      res.end("Not found.");
+      return;
+    }
+    file = indexFile;
+    try {
+      stat = fsSync.statSync(file);
+    } catch {
+      res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+      res.end("Not found.");
+      return;
+    }
+  }
+  const ext = path.extname(file).toLowerCase();
+  const isIndex = file === indexFile;
+  res.writeHead(200, {
+    "Content-Type": WEB_MIME[ext] || "application/octet-stream",
+    "Content-Length": stat.size,
+    "Cache-Control": isIndex ? "no-store" : "public, max-age=3600",
+    "X-Content-Type-Options": "nosniff",
+  });
+  if (req.method === "HEAD") {
+    res.end();
+    return;
+  }
+  const stream = fsSync.createReadStream(file);
+  stream.on("error", () => res.destroy());
+  stream.pipe(res);
+}
+
+async function proxyMapApi(req, res) {
+  let runtime;
+  try {
+    runtime = await ensureCore();
+  } catch {
+    sendMapJson(res, 503, { detail: "The local Codle engine is not ready." });
+    return;
+  }
+  if (req.headers.authorization !== `Bearer ${runtime.token}`) {
+    sendMapJson(res, 401, { detail: "Missing or invalid local session." });
+    return;
+  }
+  let target;
+  try {
+    target = new URL(req.url || "/", runtime.url);
+  } catch {
+    sendMapJson(res, 400, { detail: "Invalid request." });
+    return;
+  }
+  if (target.origin !== new URL(runtime.url).origin || !target.pathname.startsWith("/api/")) {
+    sendMapJson(res, 400, { detail: "Invalid request." });
+    return;
+  }
+  const headers = {};
+  for (const name of ["authorization", "content-type", "accept"]) {
+    if (req.headers[name]) {
+      headers[name] = req.headers[name];
+    }
+  }
+  const upstream = http.request(target, { method: req.method, headers }, (up) => {
+    const out = {
+      "Content-Type": up.headers["content-type"] || "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+    };
+    if (up.headers["content-disposition"]) {
+      out["Content-Disposition"] = up.headers["content-disposition"];
+    }
+    if (up.headers["content-length"]) {
+      out["Content-Length"] = up.headers["content-length"];
+    }
+    res.writeHead(up.statusCode || 502, out);
+    up.pipe(res);
+  });
+  upstream.on("error", () => {
+    if (!res.headersSent) {
+      sendMapJson(res, 502, { detail: "The local Codle engine is not available." });
+    } else {
+      res.destroy();
+    }
+  });
+  req.pipe(upstream);
+}
+
+function serveMapBrowserSession(req, res, requestUrl) {
+  if (req.method !== "GET") {
+    sendMapJson(res, 405, { detail: "Method not allowed." });
+    return;
+  }
+  pruneMapBrowserSessions();
+  const key = requestUrl.searchParams.get("key") || "";
+  const session = key ? mapBrowserSessions.get(key) : null;
+  if (session) {
+    mapBrowserSessions.delete(key);
+  }
+  if (!session) {
+    res.writeHead(404, {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+    });
+    res.end(
+      "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Codle</title></head><body><p>This map link expired or was already used. Open the map from the Codle desktop app again.</p></body></html>"
+    );
+    return;
+  }
+  const next =
+    typeof session.next === "string" && session.next.startsWith("/") && !session.next.startsWith("//")
+      ? session.next
+      : "/";
+  const html = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Codle — opening map</title></head>
+<body><p>Opening the map…</p><script>
+try {
+  localStorage.removeItem("codle.session.v1");
+  localStorage.setItem("codle.local.v1", ${scriptJson(session.token)});
+  location.replace(${scriptJson(next)});
+} catch (error) {
+  document.body.textContent = "Codle could not start the map session in this browser.";
+}
+</script></body></html>`;
+  res.writeHead(200, {
+    "Content-Type": "text/html; charset=utf-8",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+  });
+  res.end(html);
+}
+
+async function handleMapRequest(req, res, root) {
+  const requestUrl = new URL(req.url || "/", "http://127.0.0.1");
+  if (requestUrl.pathname.startsWith("/api/")) {
+    await proxyMapApi(req, res);
+    return;
+  }
+  if (requestUrl.pathname === "/__desktop/session") {
+    serveMapBrowserSession(req, res, requestUrl);
+    return;
+  }
+  if (req.method !== "GET" && req.method !== "HEAD") {
+    res.writeHead(405, { Allow: "GET, HEAD", "Content-Type": "text/plain; charset=utf-8" });
+    res.end("Method not allowed.");
+    return;
+  }
+  serveStaticMapFile(req, res, root, requestUrl.pathname);
+}
+
+async function startMapServer() {
+  if (mapServer) {
+    return mapServer;
+  }
+  const root = webDistDir();
+  if (!fsSync.existsSync(path.join(root, "index.html"))) {
+    throw new Error(
+      "The visual map screen is not built yet. Run `npm run build` in the web folder, then start Codle again."
+    );
+  }
+  const server = http.createServer((req, res) => {
+    void handleMapRequest(req, res, root).catch(() => {
+      if (!res.headersSent) {
+        res.writeHead(500, { "Content-Type": "text/plain; charset=utf-8" });
+      }
+      res.end("The map screen could not complete this request.");
+    });
+  });
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => resolve());
+  });
+  const address = server.address();
+  const port = typeof address === "object" && address ? address.port : 0;
+  mapServer = { server, url: `http://127.0.0.1:${port}`, root };
+  return mapServer;
+}
+
+async function coreRequestJson(backend, method, pathname, body, options = {}) {
+  let response;
+  try {
+    response = await fetch(`${backend.baseUrl}${pathname}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${backend.token}`,
+        ...(body ? { "Content-Type": "application/json" } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(options.timeoutMs ?? 120000),
+    });
+  } catch (error) {
+    const timeout = error && (error.name === "TimeoutError" || error.name === "AbortError");
+    throw new Error(
+      timeout
+        ? options.timeoutMessage || "The local Codle engine took too long to answer. Try again."
+        : "The local Codle engine stopped. Try again."
+    );
+  }
+  let data = null;
+  try {
+    data = await response.json();
+  } catch {
+    data = null;
+  }
+  if (!response.ok) {
+    const detail = data && typeof data.detail === "string" ? data.detail : "";
+    throw new Error(detail || `The map request failed (HTTP ${response.status}).`);
+  }
+  return data;
+}
+
+function getMapWindow(origin) {
+  if (mapWindow && !mapWindow.isDestroyed()) {
+    return mapWindow;
+  }
+  mapWindow = new BrowserWindow({
+    width: 1320,
+    height: 860,
+    minWidth: 980,
+    minHeight: 640,
+    show: false,
+    backgroundColor: WINDOW_BG,
+    title: "Codle — Visual map",
+    icon: path.join(__dirname, "icon.png"),
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, "map-preload.cjs"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      spellcheck: false,
+    },
+  });
+  mapWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https:\/\//i.test(url)) {
+      void shell.openExternal(url);
+    }
+    return { action: "deny" };
+  });
+  mapWindow.webContents.on("will-navigate", (event, url) => {
+    if (url !== origin && !url.startsWith(`${origin}/`)) {
+      event.preventDefault();
+    }
+  });
+  mapWindow.on("closed", () => {
+    mapWindow = null;
+    // A map may have been deleted or edited in the map window. Refresh the
+    // saved list on the welcome screen.
+    if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
+      mainWindow.webContents.send("maps:changed");
+    }
+  });
+  return mapWindow;
+}
+
+async function showMapWindow(server, workspaceId) {
+  const win = getMapWindow(server.url);
+  await win.loadURL(`${server.url}/workspaces/${encodeURIComponent(workspaceId)}`);
+  if (win.isMinimized()) {
+    win.restore();
+  }
+  win.show();
+  win.focus();
+}
+
+function savedMapName(item) {
+  if (typeof item.name === "string" && item.name.trim()) {
+    return item.name.trim();
+  }
+  const root = typeof item.root_path === "string" ? item.root_path.replace(/[\\/]+$/, "") : "";
+  return root.split(/[\\/]/).pop() || "Map";
+}
+
+// Saved maps live in the local engine database (core.db in userData), so they
+// are still there after the app restarts. Only local folder maps are listed.
+async function listSavedMaps() {
+  return withCore(async (backend) => {
+    const listing = await coreRequestJson(backend, "GET", "/api/v1/workspaces");
+    const items = Array.isArray(listing && listing.workspaces) ? listing.workspaces : [];
+    return items
+      .filter((item) => item && typeof item.id === "string" && item.source === "local")
+      .map((item) => ({
+        id: item.id,
+        name: savedMapName(item),
+        root: typeof item.root_path === "string" ? item.root_path : "",
+        updatedAt: typeof item.updated_at === "string" ? item.updated_at : "",
+        boards: Number(item.board_count) || 0,
+        cards: Number(item.card_count) || 0,
+      }));
+  });
+}
+
+async function openVisualMap(root) {
+  if (typeof root !== "string" || !root.trim()) {
+    throw new Error("Choose a folder first.");
+  }
+  let resolved;
+  try {
+    resolved = fsSync.realpathSync(root);
+  } catch {
+    throw new Error("The folder is not available.");
+  }
+  const server = await startMapServer();
+  return withCore(async (backend) => {
+    const samePath = (value) =>
+      typeof value === "string" &&
+      (process.platform === "win32"
+        ? path.resolve(value).toLowerCase() === resolved.toLowerCase()
+        : path.resolve(value) === resolved);
+    const listing = await coreRequestJson(backend, "GET", "/api/v1/workspaces");
+    let workspace = (listing.workspaces || []).find(
+      (item) => item && item.source === "local" && samePath(item.root_path)
+    );
+    if (!workspace) {
+      workspace = await coreRequestJson(
+        backend,
+        "POST",
+        "/api/v1/workspaces/local",
+        { root_path: resolved },
+        { timeoutMessage: "The folder took too long to map. Try a smaller folder." }
+      );
+    }
+    const workspaceId = workspace && typeof workspace.id === "string" ? workspace.id : "";
+    if (!workspaceId) {
+      throw new Error("The visual map could not be created.");
+    }
+    await showMapWindow(server, workspaceId);
+    return { opened: true, workspaceId };
+  });
+}
+
+async function openSavedMap(workspaceId) {
+  const id = typeof workspaceId === "string" ? workspaceId : "";
+  if (!/^[a-z0-9_-]{1,80}$/i.test(id)) {
+    throw new Error("The map address is not valid.");
+  }
+  const server = await startMapServer();
+  // Ensure the local engine is up before the map page asks its preload for the
+  // session token. Without the token the page would fall back to web sign-in.
+  return withCore(async () => {
+    await showMapWindow(server, id);
+    return { opened: true, workspaceId: id };
+  });
+}
+
 /* Window and menu ------------------------------------------------------- */
 
 function createWindow() {
@@ -691,6 +1128,15 @@ app.on("before-quit", () => {
     removeEngineInfoSync(coreRuntime.token);
   }
   coreRuntime = null;
+  if (mapServer) {
+    try {
+      mapServer.server.close();
+    } catch {
+      // The server is already closed.
+    }
+    mapServer = null;
+  }
+  mapBrowserSessions.clear();
 });
 process.on("exit", () => {
   if (coreRuntime) {
@@ -1062,4 +1508,54 @@ ipcMain.handle("window:toggleMaximize", () => {
 ipcMain.handle("window:close", () => {
   mainWindow?.close();
   return true;
+});
+
+ipcMain.handle("maps:saved", () => listSavedMaps());
+
+ipcMain.handle("map:open", async (_event, payload = {}) => openVisualMap(payload.root));
+
+ipcMain.handle("map:open-saved", async (_event, payload = {}) => openSavedMap(payload.workspaceId));
+
+ipcMain.on("web:session", (event) => {
+  if (
+    mapWindow &&
+    !mapWindow.isDestroyed() &&
+    event.sender === mapWindow.webContents &&
+    coreRuntime?.token
+  ) {
+    event.returnValue = { token: coreRuntime.token };
+    return;
+  }
+  event.returnValue = null;
+});
+
+ipcMain.handle("web:open-in-browser", async (event, payload = {}) => {
+  if (!mapWindow || mapWindow.isDestroyed() || event.sender !== mapWindow.webContents) {
+    throw new Error("Not allowed.");
+  }
+  const workspaceId = String(payload.workspaceId || "");
+  if (!/^[a-z0-9_-]{1,80}$/i.test(workspaceId)) {
+    throw new Error("The map address is not valid.");
+  }
+  const runtime = await ensureCore();
+  if (!mapServer) {
+    throw new Error("The map screen is not ready.");
+  }
+  pruneMapBrowserSessions();
+  const key = crypto.randomBytes(24).toString("hex");
+  mapBrowserSessions.set(key, {
+    token: runtime.token,
+    next: `/workspaces/${encodeURIComponent(workspaceId)}`,
+    expiresAt: Date.now() + 120000,
+  });
+  await shell.openExternal(`${mapServer.url}/__desktop/session?key=${key}`);
+  return { ok: true };
+});
+
+ipcMain.handle("web:close", (event) => {
+  if (mapWindow && !mapWindow.isDestroyed() && event.sender === mapWindow.webContents) {
+    mapWindow.close();
+    return true;
+  }
+  return false;
 });

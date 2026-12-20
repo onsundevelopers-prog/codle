@@ -26,7 +26,7 @@ codle/
 - PostgreSQL persistence for users, scans, findings and SQL schemas, with owner isolation and RLS turned on. SQLite stays available for local development.
 - GitHub OAuth start/callback, encrypted connection storage, disconnect, authorized repository listing and real public-repository scans through the GitHub API or source archive.
 - Repository graph from every completed scan: files, imports, exports, routes, env names, SQL tables, services, frameworks, architecture issues and findings.
-- Visual workspace at `/workspaces/:id`: generated boards (Blueprint, Data model when SQL exists, User flows, Findings, Work in progress, Environment), pan/zoom canvas, editable cards and links, undo/redo, search, snapshots and sync states.
+- Visual workspace at `/workspaces/:id`: generated boards (Blueprint, Data model when SQL exists, User flows, Findings, Work in progress, Environment), pan/zoom canvas, editable cards and links, undo/redo, search, snapshots and sync states. It opens in the browser from the dashboard (GitHub maps) and in the desktop app after a folder scan ("Visual map" or "Map this folder"). The desktop map window also has an "Open in browser" button for local maps. The desktop welcome screen lists saved maps, so users can reopen them after a restart.
 - Proposals from map edits: impact analysis, risks, plan, documentation diff, unified patch download for GitHub maps, and local apply with backup, syntax checks where supported, written-content check and rollback for desktop local folders in local mode.
 - Multiple fix options with pros, cons and effort for top rule findings in scan detail and the browser demo.
 - SQL migration scanning for tables, columns, primary keys, foreign keys, indexes and relationships, plus table search.
@@ -42,7 +42,7 @@ codle/
   API keys. Rules and repairs still work with no AI provider.
 - PostgreSQL schema with RLS and indexes in `backend/app/schema_postgres.py`,
   applied by the API on first use.
-- Desktop onboarding, findings, repair preview, **Open in VS Code / Cursor**, extension list and BYOK settings.
+- Desktop onboarding, findings, repair preview, **Open in VS Code / Cursor**, extension list, BYOK settings, the visual map window for local folders and a saved maps list on the welcome screen.
 
 ## What is blocked
 
@@ -98,15 +98,20 @@ The CLI is not published to npm. Set `XAI_API_KEY` in the shell only if you want
 
 ### Desktop development build
 
+The desktop map window loads the built web app. Build the web app once, then build and start the desktop app:
+
 ```bash
-cd desktop
+cd web
+npm install
+npm run build
+cd ../desktop
 npm install
 npm run typecheck
 npm run build
 npm run dev
 ```
 
-The Electron window needs an Electron binary and a display. See [Desktop architecture](docs/DESKTOP-ARCHITECTURE.md).
+The Electron window needs an Electron binary and a display. The local engine needs `backend/.venv` (see Backend above). See [Desktop architecture](docs/DESKTOP-ARCHITECTURE.md).
 
 ## Documentation
 
